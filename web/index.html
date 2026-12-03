@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Análise de Matrículas · Cadastro Imobiliário</title>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<link rel="icon" href="/static/marca/icone.png">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<aside class="lateral">
+  <a class="marca" href="#/" title="Painel">
+    <img src="/static/marca/porto-belo-horizontal-areia.png" alt="Porto Belo — Belo de ver. Melhor de viver." width="200" height="34">
+    <div class="marca-setor">Cadastro Imobiliário<span>Análise de matrículas</span></div>
+  </a>
+  <nav class="menu">
+    <a href="#/" data-rota="dashboard">Painel</a>
+    <a href="#/nova" data-rota="nova">Nova análise</a>
+    <a href="#/historico" data-rota="historico">Histórico</a>
+    <span class="menu-sep">Análise aberta</span>
+    <a href="#" data-rota="analise" class="menu-ctx" id="menu-resultado">Resultado</a>
+    <a href="#" data-rota="croqui" class="menu-ctx" id="menu-croqui">Croqui e mapa</a>
+  </nav>
+  <div class="lateral-rodape">
+    <div class="usuario">
+      <span class="rotulo">Servidor</span>
+      <button class="link" id="btn-usuario">Identificar-se</button>
+    </div>
+    <div id="status-servidor" class="status-servidor"></div>
+    <img class="selo-governo" src="/static/marca/governo-porto-belo-branco.png" alt="Governo de Porto Belo — portobelo.sc.gov.br" width="150" height="51">
+  </div>
+</aside>
+<main id="app" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+dados/
+config.env
+tests/fixtures/*.pdf
+.claude/
+*.log

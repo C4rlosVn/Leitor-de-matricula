@@ -1,0 +1,752 @@
+/* Sistema de Análise de Matrículas — interface (sem build, sem dependências externas além do Leaflet local) */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const app = $("#app");
+const NL = '<span class="nl">Não localizado</span>';
+let STATUS = null;
+let timers = [];
+let mapa = null;
+
+/* ------------------------------------------------------------ utilidades */
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function num(v, casas = 2) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).replace(/\./g, "").replace(",", "."));
+  if (Number.isNaN(n)) return String(v);
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+}
+function pctFmt(v) {
+  if (v === null || v === undefined) return null;
+  return Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 }) + "%";
+}
+function dataBr(iso) {
+  if (!iso) return null;
+  const [d] = String(iso).split("T");
+  const [y, m, dd] = d.split("-");
+  return dd ? `${dd}/${m}/${y}` : iso;
+}
+function dataHora(iso) { return iso ? dataBr(iso) + " " + String(iso).slice(11, 16) : ""; }
+function usuario() { return localStorage.getItem("usuario") || ""; }
+function toast(msg, erro = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "mostra" + (erro ? " erro" : "");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.className = ""), 3200);
+}
+async function api(caminho, opts = {}) {
+  const h = Object.assign({}, opts.headers || {});
+  if (usuario()) h["X-Usuario"] = encodeURIComponent(usuario());
+  if (opts.json !== undefined) { h["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
+  const r = await fetch(caminho, Object.assign({}, opts, { headers: h }));
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); msg = j.detail || msg; } catch (_) { /* */ }
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  const ct = r.headers.get("content-type") || "";
+  return ct.includes("json") ? r.json() : r;
+}
+function copiar(texto) {
+  navigator.clipboard.writeText(texto).then(() => toast("Copiado"), () => {
+    const ta = document.createElement("textarea"); ta.value = texto; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove(); toast("Copiado");
+  });
+}
+function limparTimers() { timers.forEach(clearInterval); timers = []; if (mapa) { mapa.remove(); mapa = null; } }
+function seloStatus(r) {
+  if (r.status === "fila") return '<span class="selo info">Na fila</span>';
+  if (r.status === "processando") return '<span class="selo info">Processando</span>';
+  if (r.status === "erro") return '<span class="selo erro">Falha</span>';
+  return r.conferencia === "conferido" ? '<span class="selo ok">Conferida</span>' : '<span class="selo alerta">Aguardando conferência</span>';
+}
+function seloPend(r) {
+  const p = [];
+  if (r.n_erros) p.push(`<span class="selo erro">${r.n_erros} crítica${r.n_erros > 1 ? "s" : ""}</span>`);
+  if (r.n_alertas) p.push(`<span class="selo alerta">${r.n_alertas} alerta${r.n_alertas > 1 ? "s" : ""}</span>`);
+  return p.join(" ") || (r.status === "concluida" ? '<span class="suave peq">—</span>' : "");
+}
+
+/* ------------------------------------------------------------ diálogo */
+function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbrir, validar }) {
+  return new Promise(resolve => {
+    const d = $("#dlg");
+    d.innerHTML = `<form method="dialog"><div class="dlg-corpo"><h2 style="margin-bottom:10px">${esc(titulo)}</h2>${corpo}</div>
+      <div class="dlg-acoes"><button class="btn" value="cancel" type="button" data-x>${esc(cancelar)}</button>
+      <button class="btn primario" value="ok" type="submit">${esc(ok)}</button></div></form>`;
+    const f = $("form", d);
+    $("[data-x]", d).onclick = () => { d.close(); resolve(null); };
+    f.onsubmit = e => {
+      e.preventDefault();
+      const dados = Object.fromEntries(new FormData(f).entries());
+      const erro = validar ? validar(dados, f) : null;
+      if (erro) { toast(erro, true); return; }
+      d.close(); resolve(dados);
+    };
+    d.showModal();
+    if (aoAbrir) aoAbrir(d);
+  });
+}
+async function exigirUsuario() {
+  if (usuario()) return true;
+  const r = await dialogo({
+    titulo: "Identificação do servidor",
+    corpo: `<p class="suave">Seu nome é registrado no histórico de alterações e conferências.</p>
+            <input type="text" name="nome" required autofocus placeholder="Nome completo ou matrícula funcional">`,
+    ok: "Salvar",
+  });
+  if (r && r.nome.trim()) { localStorage.setItem("usuario", r.nome.trim()); mostrarUsuario(); return true; }
+  return false;
+}
+function mostrarUsuario() { $("#btn-usuario").textContent = usuario() || "Identificar-se"; }
+$("#btn-usuario").onclick = async () => { localStorage.removeItem("usuario"); await exigirUsuario(); mostrarUsuario(); };
+
+/* ------------------------------------------------------------ roteamento */
+const rotas = [
+  [/^#?\/?$/, paginaDashboard, "dashboard"],
+  [/^#\/nova$/, paginaNova, "nova"],
+  [/^#\/historico$/, paginaHistorico, "historico"],
+  [/^#\/analise\/(\d+)$/, paginaResultado, "analise"],
+  [/^#\/croqui\/(\d+)$/, paginaCroqui, "croqui"],
+];
+function navegar() {
+  limparTimers();
+  const h = location.hash || "#/";
+  for (const [re, fn, nome] of rotas) {
+    const m = h.match(re);
+    if (m) {
+      if (m[1]) localStorage.setItem("analiseAtual", m[1]);
+      marcarMenu(nome);
+      app.scrollTop = 0;
+      fn(m[1]).catch(e => { app.innerHTML = `<div class="pagina"><div class="aviso erro">${esc(e.message)}</div></div>`; });
+      return;
+    }
+  }
+  location.hash = "#/";
+}
+function marcarMenu(nome) {
+  $$(".menu a").forEach(a => a.classList.toggle("ativo", a.dataset.rota === nome));
+  const id = localStorage.getItem("analiseAtual");
+  $("#menu-resultado").href = id ? `#/analise/${id}` : "#";
+  $("#menu-croqui").href = id ? `#/croqui/${id}` : "#";
+  $("#menu-resultado").classList.toggle("desabilitado", !id);
+  $("#menu-croqui").classList.toggle("desabilitado", !id);
+}
+window.addEventListener("hashchange", navegar);
+
+async function carregarStatus() {
+  try {
+    STATUS = await api("/api/status");
+    const ia = STATUS.ia;
+    $("#status-servidor").innerHTML = `
+      <span><i class="pt ${STATUS.ocr_disponivel ? "" : "off"}"></i>OCR ${STATUS.ocr_disponivel ? "disponível" : "não instalado"}</span>
+      <span><i class="pt ${ia.habilitado ? "" : "off"}"></i>IA: ${ia.provedor === "nenhum" ? "desativada" : esc(ia.provedor) + (ia.habilitado ? "" : " (indisponível)")}</span>
+      <span class="suave">v${esc(STATUS.versao)}</span>`;
+  } catch (e) { $("#status-servidor").textContent = "Servidor indisponível"; }
+}
+
+/* ------------------------------------------------------------ PAINEL */
+async function paginaDashboard() {
+  const d = await api("/api/dashboard");
+  const e = d.estatisticas;
+  app.innerHTML = `<div class="pagina">
+    <div class="cabecalho"><div><h1>Painel</h1><div class="sub">Análise de matrículas para atualização do cadastro imobiliário</div></div>
+      <div class="acoes"><a class="btn primario" href="#/nova">Nova análise</a></div></div>
+    ${!STATUS?.ocr_disponivel ? `<div class="aviso alerta" style="margin-bottom:16px"><b>OCR não instalado no servidor.</b> Matrículas digitalizadas (imagem) não poderão ser lidas; PDFs com texto funcionam normalmente. Veja o LEIA-ME para instalar o Tesseract.</div>` : ""}
+    <div class="indicadores">
+      <a class="indicador" href="#/historico"><div class="valor">${e.total}</div><div class="rot">Matrículas analisadas</div></a>
+      <a class="indicador" href="#/historico"><div class="valor">${e.aguardando_conferencia}</div><div class="rot">Aguardando conferência</div></a>
+      <a class="indicador ${e.com_pendencia_critica ? "critico" : ""}" href="#/historico"><div class="valor">${e.com_pendencia_critica}</div><div class="rot">Com pendência crítica</div></a>
+      <a class="indicador" href="#/historico"><div class="valor">${e.conferidas}</div><div class="rot">Conferidas</div></a>
+    </div>
+    ${e.em_processamento ? `<div class="aviso info" style="margin-bottom:16px">${e.em_processamento} documento(s) em processamento.</div>` : ""}
+    <section class="painel"><header><h2>Análises recentes</h2><a href="#/historico" class="peq">Ver histórico completo</a></header>
+      ${tabelaAnalises(d.recentes)}</section></div>`;
+  ligarTabela();
+  if (e.em_processamento) timers.push(setInterval(() => { if ((location.hash || "#/") === "#/") paginaDashboard(); }, 4000));
+}
+function tabelaAnalises(lista) {
+  if (!lista.length) return `<div class="vazio">Nenhuma matrícula analisada ainda. <a href="#/nova">Enviar a primeira</a>.</div>`;
+  return `<table class="lista"><thead><tr><th>#</th><th>Matrícula</th><th>Inscrição</th><th>Proprietários atuais</th><th>Situação</th><th>Pendências</th><th>Enviado</th></tr></thead><tbody>
+    ${lista.map(r => `<tr class="clicavel" data-id="${r.id}">
+      <td class="suave">${r.id}</td><td class="mono">${esc(r.matricula || "—")}</td><td class="mono">${esc(r.inscricao || "—")}</td>
+      <td>${r.status === "concluida" ? esc(r.proprietarios || "—") : `<span class="suave peq">${esc(r.progresso || "")}</span>${r.erro ? `<div class="peq" style="color:var(--cor-erro)">${esc(r.erro)}</div>` : ""}`}<div class="suave peq">${esc(r.arquivo)}</div></td>
+      <td>${seloStatus(r)}</td><td>${seloPend(r)}</td><td class="suave peq">${dataHora(r.criado_em)}<br>${esc(r.criado_por || "")}</td></tr>`).join("")}
+    </tbody></table>`;
+}
+function ligarTabela() { $$("tr.clicavel").forEach(tr => (tr.onclick = () => (location.hash = `#/analise/${tr.dataset.id}`))); }
+
+/* ------------------------------------------------------------ NOVA ANÁLISE */
+async function paginaNova() {
+  const ia = STATUS?.ia || { provedor: "nenhum", habilitado: false };
+  const externo = ia.externo;
+  app.innerHTML = `<div class="pagina" style="max-width:900px">
+    <div class="cabecalho"><div><h1>Nova análise</h1><div class="sub">Envie uma ou várias matrículas em PDF (inteiro teor). Todas as páginas são lidas.</div></div></div>
+    <label class="soltar" id="soltar"><input type="file" id="arquivos" accept="application/pdf,.pdf" multiple hidden>
+      <strong>Arraste os PDFs aqui ou clique para selecionar</strong>
+      <span class="suave">PDF com texto é lido diretamente; páginas digitalizadas passam por OCR no próprio servidor.</span></label>
+    <div id="selecionados" class="peq suave" style="margin-top:8px"></div>
+    <div class="opcoes">
+      <label class="opcao ${ia.habilitado ? "" : "desab"}"><input type="checkbox" id="usar-ia" ${ia.habilitado ? "" : "disabled"}>
+        <span><b>Segunda leitura por IA</b> ${ia.provedor !== "nenhum" ? `<span class="suave">(${esc(ia.provedor)}${ia.modelo ? " · " + esc(ia.modelo) : ""}${externo ? " · serviço externo" : " · local"})</span>` : ""}<br>
+        <span class="suave peq">${ia.habilitado ? "A IA lê o documento de forma independente; os resultados são comparados com a leitura por regras e as divergências viram pendências. Valores sem trecho comprovável no documento são descartados." : "Não configurada no servidor. A análise usa somente as regras de interpretação (processamento 100% local)."}</span></span></label>
+      ${externo && ia.habilitado ? `<label class="opcao" id="op-externo"><input type="checkbox" id="autorizo">
+        <span><b>Autorizo o envio do texto extraído a serviço externo de IA</b><br><span class="suave peq">O PDF não é enviado; somente o texto, com CPF e CNPJ mascarados. Nomes e demais dados pessoais seguem no texto. Use apenas se houver base legal e contrato de tratamento de dados (LGPD).</span></span></label>` : ""}
+    </div>
+    <div class="acoes"><button class="btn primario" id="enviar" disabled>Analisar</button></div>
+    <section class="painel oculto" id="painel-envios" style="margin-top:18px"><header><h2>Envios</h2></header><div id="envios"></div></section>
+  </div>`;
+  const inp = $("#arquivos"), zona = $("#soltar");
+  let arquivos = [];
+  const atualizar = () => {
+    $("#selecionados").innerHTML = arquivos.length ? arquivos.map(f => `${esc(f.name)} <span>(${(f.size / 1048576).toFixed(1)} MB)</span>`).join(" · ") : "";
+    $("#enviar").disabled = !arquivos.length;
+  };
+  inp.onchange = () => { arquivos = [...inp.files]; atualizar(); };
+  ["dragenter", "dragover"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add("sobre"); }));
+  ["dragleave", "drop"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove("sobre"); }));
+  zona.addEventListener("drop", e => { arquivos = [...e.dataTransfer.files].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf"); atualizar(); });
+  $("#enviar").onclick = async () => {
+    if (!(await exigirUsuario())) return;
+    const fd = new FormData();
+    arquivos.forEach(f => fd.append("arquivos", f));
+    fd.append("usar_ia", $("#usar-ia")?.checked ? "true" : "false");
+    fd.append("autorizar_envio_externo", $("#autorizo")?.checked ? "true" : "false");
+    $("#enviar").disabled = true;
+    $("#enviar").textContent = "Enviando…";
+    try {
+      const r = await api("/api/analises", { method: "POST", body: fd });
+      arquivos = []; inp.value = ""; atualizar();
+      $("#enviar").textContent = "Analisar";
+      acompanhar(r.analises);
+    } catch (e) { toast(e.message, true); $("#enviar").disabled = false; $("#enviar").textContent = "Analisar"; }
+  };
+}
+function acompanhar(lista) {
+  $("#painel-envios").classList.remove("oculto");
+  const ids = lista.filter(a => a.id).map(a => a.id);
+  const render = async () => {
+    const todos = await api("/api/analises?limite=300");
+    const mapa_ = Object.fromEntries(todos.map(r => [r.id, r]));
+    $("#envios").innerHTML = `<table class="lista"><tbody>${lista.map(a => {
+      if (!a.id) return `<tr><td>${esc(a.arquivo)}</td><td colspan="3"><span class="selo erro">${esc(a.erro)}</span></td></tr>`;
+      const r = mapa_[a.id] || {};
+      const fim = r.status === "concluida" || r.status === "erro";
+      return `<tr><td>${esc(a.arquivo)}${a.ja_analisado ? `<div class="peq suave">Este mesmo arquivo já foi analisado em ${dataHora(a.ja_analisado.criado_em)} (#${a.ja_analisado.id}).</div>` : ""}</td>
+        <td>${seloStatus(r)} ${fim ? "" : '<div class="barra" style="margin-top:6px"><i></i></div>'}</td>
+        <td class="peq suave">${esc(r.progresso || "")}${r.erro ? `<div style="color:var(--cor-erro)">${esc(r.erro)}</div>` : ""}</td>
+        <td>${r.status === "concluida" ? `<a class="btn" href="#/analise/${a.id}">Abrir resultado</a>` : ""}</td></tr>`;
+    }).join("")}</tbody></table>`;
+    if (ids.every(id => ["concluida", "erro"].includes(mapa_[id]?.status))) limparTimers();
+  };
+  render();
+  timers.push(setInterval(render, 2000));
+}
+
+/* ------------------------------------------------------------ HISTÓRICO */
+async function paginaHistorico() {
+  app.innerHTML = `<div class="pagina"><div class="cabecalho"><div><h1>Histórico de matrículas analisadas</h1>
+      <div class="sub">Busque por número da matrícula, inscrição imobiliária, proprietário ou nome do arquivo.</div></div>
+      <div class="acoes"><a class="btn primario" href="#/nova">Nova análise</a></div></div>
+    <div class="filtros"><input type="search" id="busca" placeholder="Buscar…">
+      <select id="f-conf"><option value="">Todas</option><option value="pendente">Aguardando conferência</option><option value="conferido">Conferidas</option></select></div>
+    <section class="painel" id="lista"></section></div>`;
+  const carregar = async () => {
+    const q = new URLSearchParams();
+    if ($("#busca").value.trim()) q.set("busca", $("#busca").value.trim());
+    if ($("#f-conf").value) q.set("conferencia", $("#f-conf").value);
+    $("#lista").innerHTML = tabelaAnalises(await api("/api/analises?" + q));
+    ligarTabela();
+  };
+  let t;
+  $("#busca").oninput = () => { clearTimeout(t); t = setTimeout(carregar, 250); };
+  $("#f-conf").onchange = carregar;
+  await carregar();
+}
+
+/* ------------------------------------------------------------ RESULTADO */
+let ATUAL = null;
+
+function fonteBtn(f) {
+  if (!f || !f.pagina) return "";
+  const rot = `${f.ato ? f.ato + " · " : ""}p.${f.pagina}`;
+  return `<button class="fonte" data-pagina="${f.pagina}" data-trecho="${esc(f.trecho || "")}" data-ato="${esc(f.ato || "")}" title="Ver no documento">${esc(rot)}</button>`;
+}
+function valorTxt(c, suf = "") {
+  if (!c || c.valor === null || c.valor === undefined || c.valor === "") return null;
+  if (typeof c.valor === "number") return num(c.valor) + suf;
+  return String(c.valor) + (suf && /^[\d.,]+$/.test(String(c.valor)) ? suf : "");
+}
+function campoHTML(rotulo, c, caminho, opts = {}) {
+  c = c || { valor: null, status: "nao_localizado" };
+  const txt = valorTxt(c, opts.suf || "");
+  const selos = [];
+  if (c.status === "duvidoso") selos.push('<span class="selo alerta">Conferir</span>');
+  if (c.status === "editado") selos.push(`<span class="selo editado" title="Original: ${esc(c.original?.valor ?? "não localizado")} · ${esc(c.editado_por || "")}">Editado</span>`);
+  const obs = c.obs ? `<div class="obs ${c.status === "duvidoso" ? "" : "neutra"}">${esc(c.obs)}</div>` : "";
+  const div = c.divergencia_ia ? `<div class="obs">IA leu: “${esc(c.divergencia_ia.valor)}” ${fonteBtn(c.divergencia_ia.fonte)}</div>` : "";
+  return `<div class="campo ${c.status === "duvidoso" ? "duvidoso" : ""}"><div class="rot">${esc(rotulo)}</div>
+    <div class="val" data-caminho="${caminho || ""}"><div class="conteudo">${txt !== null ? esc(txt) : NL} ${selos.join(" ")}${obs}${div}</div>
+    <div class="ferramentas">${fonteBtn(c.fonte)}
+      ${txt !== null ? `<button class="btn-ico" data-copiar="${esc(txt)}" title="Copiar">Copiar</button>` : ""}
+      ${caminho && opts.editavel !== false ? `<button class="btn-ico" data-editar title="Editar">Editar</button>` : ""}</div></div></div>`;
+}
+
+async function paginaResultado(id) {
+  const r = await api(`/api/analises/${id}`);
+  ATUAL = r;
+  if (r.status !== "concluida") {
+    app.innerHTML = `<div class="pagina"><div class="cabecalho"><div><h1>${esc(r.arquivo)}</h1><div class="sub">Análise #${r.id}</div></div>
+      <div class="acoes">${r.status === "erro" ? `<button class="btn" id="reproc">Reprocessar</button>` : ""}</div></div>
+      <div class="aviso ${r.status === "erro" ? "erro" : "info"}">${r.status === "erro" ? "Falha no processamento: " + esc(r.erro) : esc(r.progresso || "Processando…") + ' <div class="barra" style="margin-top:8px"><i></i></div>'}</div></div>`;
+    if ($("#reproc")) $("#reproc").onclick = () => reprocessar(id);
+    if (r.status !== "erro") timers.push(setInterval(async () => {
+      const s = await api(`/api/analises/${id}`);
+      if (s.status === "concluida" || s.status === "erro") navegar();
+    }, 2000));
+    return;
+  }
+  const res = r.resultado;
+  const pend = res.pendencias || [];
+  const nErro = pend.filter(p => p.nivel === "erro").length, nAlerta = pend.filter(p => p.nivel === "alerta").length;
+  const ident = res.imovel.identificacao;
+  const conf = res.conferencia || {};
+  app.innerHTML = `<div class="resultado">
+    <section class="visualizador"><header><b>Documento original</b><span class="suave">${esc(r.arquivo)}</span>
+      <span style="margin-left:auto" class="suave">${res.leitura.paginas.length} pág. · ${res.leitura.paginas.filter(p => p.metodo === "ocr").length} com OCR</span>
+      <a class="btn-ico" href="/api/analises/${id}/pdf" target="_blank" rel="noopener">Abrir em nova aba</a></header>
+      <div class="trecho-visto oculto" id="trecho"></div>
+      <iframe id="pdf" title="Matrícula em PDF" src="/api/analises/${id}/pdf#page=1&view=FitH"></iframe></section>
+    <section class="dados" id="dados">
+      <div class="dados-topo"><div class="linha1">
+        <div><h1>Matrícula ${esc(ident.matricula.valor || "não identificada")}</h1>
+          <div class="sub suave">${esc(ident.endereco.valor || "")}${ident.bairro.valor ? " · " + esc(ident.bairro.valor) : ""} · análise #${r.id} de ${dataHora(r.criado_em)}</div></div>
+        <div class="acoes">
+          <a class="btn" href="/api/analises/${id}/relatorio.pdf">Relatório PDF</a>
+          <a class="btn" href="#/croqui/${id}">Croqui e mapa</a>
+          <button class="btn" id="copiar-resumo">Copiar resumo</button>
+          <button class="btn" id="reproc" title="Nova leitura do PDF (descarta edições)">Reprocessar</button>
+          <button class="btn perigo" id="excluir">Excluir</button></div></div>
+        <div class="conferencia-barra ${conf.status === "conferido" ? "conferido" : "pendente"}">
+          <span>${conf.status === "conferido"
+            ? `<b>Conferido</b> por ${esc(conf.por)} em ${dataHora(conf.em)}${conf.observacao ? " — " + esc(conf.observacao) : ""}`
+            : `<b>Pendente de conferência humana.</b> Não utilizar no cadastro oficial antes da conferência.`}</span>
+          ${conf.status === "conferido" ? `<button class="btn" id="reabrir">Reabrir</button>` : `<button class="btn ok" id="conferir">Registrar conferência</button>`}</div>
+        <nav class="abas">
+          <a href="#s-ident" data-s>Identificação</a><a href="#s-prop" data-s>Proprietários <span class="n">${res.proprietarios.atuais.length}</span></a>
+          <a href="#s-terreno" data-s>Terreno</a><a href="#s-edif" data-s>Edificações</a><a href="#s-coord" data-s>Coordenadas</a>
+          <a href="#s-pend" data-s>Pendências ${nErro ? `<span class="selo erro">${nErro}</span>` : ""} ${nAlerta ? `<span class="selo alerta">${nAlerta}</span>` : ""}</a>
+          <a href="#s-atos" data-s>Atos <span class="n">${res.atos.length}</span></a><a href="#s-audit" data-s>Histórico</a></nav></div>
+      <div class="secoes">
+        ${secaoIdent(res)}${secaoProprietarios(res)}${secaoTerreno(res)}${secaoEdif(res)}${secaoCoord(res, id)}${secaoPend(res)}${secaoAtos(res)}${secaoAudit(r)}
+      </div></section></div>`;
+  ligarResultado(id, res);
+}
+
+function secaoIdent(res) {
+  const i = res.imovel.identificacao, b = "imovel.identificacao.";
+  return `<section class="painel secao" id="s-ident"><header><h2>Identificação do imóvel</h2></header><div class="corpo"><div class="campos">
+    ${campoHTML("Número da matrícula", i.matricula, b + "matricula")}
+    ${campoHTML("Inscrição imobiliária", i.inscricao_imobiliaria, b + "inscricao_imobiliaria")}
+    ${campoHTML("Endereço", i.endereco, b + "endereco")}${campoHTML("Bairro", i.bairro, b + "bairro")}
+    ${campoHTML("Lote", i.lote, b + "lote")}${campoHTML("Quadra", i.quadra, b + "quadra")}${campoHTML("Loteamento", i.loteamento, b + "loteamento")}
+    ${campoHTML("Zona", i.zona, b + "zona")}${campoHTML("Cartório", i.cartorio, b + "cartorio")}${campoHTML("CNM", i.cnm, b + "cnm")}
+  </div></div></section>`;
+}
+
+const ORIGEM_PCT = {
+  declarado: "declarado no ato", calculado: "calculado a partir das frações declaradas", fracao_transmitida: "fração transmitida no ato",
+  unico_titular: "único titular indicado", nao_declarado: "não declarado no documento", incerto: "incerto",
+};
+function secaoProprietarios(res) {
+  const p = res.proprietarios;
+  const soma = p.soma_percentual;
+  const classe = soma === null || soma === undefined ? "alerta" : Math.abs(soma - 100) < 0.01 ? "ok" : "erro";
+  const cards = p.atuais.map((t, k) => `<div class="proprietario">
+      <div class="topo"><div><div class="nome">${esc(t.nome || "Nome não localizado")}
+        ${t.nua_propriedade ? ' <span class="selo alerta">Nua-propriedade</span>' : ""}${t.editado_por ? ' <span class="selo editado">Editado</span>' : ""}${t.ia_confirmou ? ' <span class="selo ok" title="A leitura por IA identificou o mesmo proprietário">Confirmado pela IA</span>' : ""}</div></div>
+        <div class="pct ${t.percentual === null || t.percentual === undefined ? "nd" : ""}">${t.percentual !== null && t.percentual !== undefined ? pctFmt(t.percentual) : "Percentual não declarado"}</div></div>
+      <dl>
+        <dt>${esc(t.tipo_documento || "CPF/CNPJ")}</dt><dd>${t.documento ? `<span class="mono">${esc(t.documento)}</span> <button class="btn-ico" data-copiar="${esc(t.documento)}">Copiar</button>${t.documento_valido === false ? ' <span class="selo erro">Dígito verificador inválido</span>' : ""}` : NL}</dd>
+        <dt>Origem do percentual</dt><dd class="suave">${esc(ORIGEM_PCT[t.origem_percentual] || t.origem_percentual || "—")}${t.percentual_sugerido_ia != null ? ` · IA sugere ${pctFmt(t.percentual_sugerido_ia)}` : ""}</dd>
+        <dt>Cônjuge</dt><dd>${t.conjuge ? esc(t.conjuge) + (t.conjuge_doc ? ` <span class="mono suave">${esc(t.conjuge_doc)}</span>` : "") : '<span class="suave">—</span>'}</dd>
+        <dt>Regime de bens</dt><dd>${t.regime ? esc(t.regime) : '<span class="suave">—</span>'}</dd>
+        <dt>Aquisição</dt><dd>${esc(t.natureza_aquisicao || "")} · ${esc(t.ato_aquisicao || "")} · ${dataBr(t.data_aquisicao) || "data não localizada"} ${fonteBtn(t.fonte)}</dd>
+      </dl>
+      ${(t.obs || []).length ? `<ul class="obs">${t.obs.map(o => `<li>${esc(o)}</li>`).join("")}</ul>` : ""}
+      <div style="margin-top:6px"><button class="btn-ico" data-copiar="${esc([t.nome, t.documento, t.percentual != null ? pctFmt(t.percentual) : ""].filter(Boolean).join(" — "))}">Copiar linha</button></div>
+    </div>`).join("");
+  const onus = (p.onus || []).length ? `<h3 style="margin-top:14px">Ônus e gravames</h3><table class="lista"><thead><tr><th>Ato</th><th>Tipo</th><th>Favorecido</th><th>Situação</th></tr></thead><tbody>
+      ${p.onus.map(o => `<tr><td class="mono">${esc(o.ato)}</td><td>${esc(o.tipo)}</td><td>${esc(o.favorecido || "—")}</td>
+        <td>${o.ativo ? '<span class="selo alerta">Ativo</span>' : `<span class="selo info">Cancelado (${esc(o.cancelado_por || "")})</span>`}</td></tr>`).join("")}</tbody></table>` : "";
+  return `<section class="painel secao" id="s-prop"><header><h2>Proprietários atuais</h2>
+      <div class="acoes"><button class="btn" id="editar-props">Editar proprietários</button></div></header>
+    <div class="corpo" id="props-corpo">
+      <p class="suave peq" style="margin-top:0">Determinados pela leitura cronológica da abertura, registros e averbações. Cônjuges, usufrutuários, credores e antigos titulares não são listados como proprietários.</p>
+      ${cards || '<div class="aviso erro">Nenhum proprietário atual identificado automaticamente. Use “Editar proprietários”.</div>'}
+      <div class="soma ${classe}"><span>Soma dos percentuais</span><span>${soma !== null && soma !== undefined ? pctFmt(soma) : "não verificável (há percentuais não declarados)"}</span></div>
+      ${onus}</div></section>`;
+}
+
+function secaoTerreno(res) {
+  const t = res.imovel.terreno, b = "imovel.terreno.";
+  const lados = [["frente", "Frente"], ["fundos", "Fundos"], ["lateral_direita", "Lateral direita"], ["lateral_esquerda", "Lateral esquerda"]];
+  return `<section class="painel secao" id="s-terreno"><header><h2>Características do terreno</h2></header><div class="corpo"><div class="campos">
+    ${campoHTML("Área do terreno (m²)", t.area, b + "area")}
+    ${lados.map(([k, n]) => campoHTML(n + " (m)", t.medidas[k].medida, `${b}medidas.${k}.medida`) + campoHTML("Confrontante — " + n.toLowerCase(), t.medidas[k].confrontante, `${b}medidas.${k}.confrontante`)).join("")}
+    ${campoHTML("Descrição na matrícula", t.descricao, null, { editavel: false })}
+  </div></div></section>`;
+}
+function secaoEdif(res) {
+  const e = res.imovel.edificacoes;
+  return `<section class="painel secao" id="s-edif"><header><h2>Edificações</h2></header><div class="corpo"><div class="campos">
+    ${campoHTML("Área construída (m²)", e.area_construida, "imovel.edificacoes.area_construida")}</div>
+    ${e.itens.length ? `<table class="lista" style="margin-top:10px"><thead><tr><th>Ato</th><th>Tipo</th><th>Descrição</th><th class="num">Área (m²)</th><th></th></tr></thead><tbody>
+      ${e.itens.map(i => `<tr><td class="mono">${esc(i.ato)}</td><td>${esc(i.tipo)}</td><td>${esc(i.descricao || "—")}</td><td class="num">${i.area ? num(i.area) : "—"}</td><td>${fonteBtn(i.fonte)}</td></tr>`).join("")}
+    </tbody></table>` : '<p class="suave">Nenhuma averbação de construção localizada.</p>'}</div></section>`;
+}
+function secaoCoord(res, id) {
+  const c = res.croqui, s = c.sistema;
+  let corpo;
+  if (!c.possivel) corpo = `<div class="aviso info">Não foi possível gerar o croqui: ${esc(c.motivo)}</div>`;
+  else corpo = `<div class="campos">
+      <div class="campo"><div class="rot">Origem da geometria</div><div class="val"><div class="conteudo">${esc({ coordenadas_utm: "Coordenadas UTM", coordenadas_geograficas: "Coordenadas geográficas", memorial_azimutes: "Memorial com azimutes/rumos e distâncias", medidas_retangulo: "Medidas lineares (retângulo confirmado pela área)" }[c.metodo] || c.metodo)}</div></div></div>
+      <div class="campo"><div class="rot">Sistema de referência</div><div class="val"><div class="conteudo">${s.datum ? esc(s.datum_nome) : NL}${s.fuso ? ` · fuso ${s.fuso}S` : ""}${s.epsg ? ` · EPSG:${s.epsg}` : ""}${s.origem === "informado_pelo_usuario" ? ' <span class="selo editado">Informado pelo usuário</span>' : ""}</div><div class="ferramentas">${fonteBtn(s.fonte_datum)}</div></div></div>
+      <div class="campo"><div class="rot">Área calculada × registrada</div><div class="val"><div class="conteudo">${num(c.area_calculada)} m² × ${c.area_registrada ? num(c.area_registrada) + " m²" : NL}${c.diferenca_area_pct !== null && c.diferenca_area_pct !== undefined ? ` <span class="selo ${Math.abs(c.diferenca_area_pct) > 5 ? "erro" : Math.abs(c.diferenca_area_pct) > 1 ? "alerta" : "ok"}">${c.diferenca_area_pct > 0 ? "+" : ""}${num(c.diferenca_area_pct)}%</span>` : ""}</div></div></div>
+    </div>
+    <table class="lista" style="margin-top:10px"><thead><tr><th>Vértice</th><th class="num">E / x</th><th class="num">N / y</th><th class="num">Lado (m)</th><th>Azimute</th><th>Confrontante</th><th></th></tr></thead><tbody>
+      ${c.vertices.map((v, i) => { const l = c.lados[i]; return `<tr><td class="mono">${esc(v.id)}${v.rotulo_documento && v.rotulo_documento !== v.id ? ` <span class="suave">(${esc(v.rotulo_documento)})</span>` : ""}</td>
+        <td class="num mono">${num(v.x, 3)}</td><td class="num mono">${num(v.y, 3)}</td><td class="num">${num(l.distancia)}</td><td class="mono">${esc(l.azimute_dms || l.descricao || "—")}</td>
+        <td>${l.confrontante ? esc(l.confrontante) : NL}</td><td>${fonteBtn(v.fonte)}</td></tr>`; }).join("")}</tbody></table>`;
+  return `<section class="painel secao" id="s-coord"><header><h2>Coordenadas e confrontantes</h2><a class="btn" href="#/croqui/${id}">Ver croqui e mapa</a></header><div class="corpo">${corpo}</div></section>`;
+}
+function secaoPend(res) {
+  const ordem = { erro: 0, alerta: 1, info: 2 };
+  const p = [...(res.pendencias || [])].sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);
+  const rot = { erro: "Crítica", alerta: "Alerta", info: "Info" };
+  return `<section class="painel secao" id="s-pend"><header><h2>Pendências e observações</h2></header><div class="corpo">
+    ${p.length ? p.map(x => `<div class="pendencia"><span class="selo ${x.nivel}">${rot[x.nivel]}</span><span>${esc(x.mensagem)}</span><span>${fonteBtn(x.fonte)}</span></div>`).join("") : '<p class="suave">Nenhuma pendência automática. A conferência humana continua obrigatória.</p>'}
+    ${res.ia && res.ia.ok ? `<div class="aviso info" style="margin-top:10px">Segunda leitura por IA (${esc(res.ia.provedor)}${res.ia.uso?.modelo ? " · " + esc(res.ia.uso.modelo) : ""}) realizada${res.ia.mascarado ? ", com CPF/CNPJ mascarados" : ""}. ${res.ia.descartados ? res.ia.descartados + " valor(es) descartado(s) por falta de trecho comprovável." : ""}</div>` : ""}
+  </div></section>`;
+}
+function secaoAtos(res) {
+  return `<section class="painel secao" id="s-atos"><header><h2>Registros e averbações</h2><span class="suave peq">ordem de lançamento na matrícula</span></header><div class="corpo">
+    ${res.atos.length ? `<ul class="linha-tempo">${res.atos.map(a => `<li><span class="id">${esc(a.id)}</span><span class="suave">${dataBr(a.data) || "s/ data"}</span>
+      <div><b>${esc(a.natureza_rotulo)}</b> ${fonteBtn({ pagina: a.pagina, ato: a.id, trecho: a.resumo })}<div class="resumo">${esc(a.resumo.slice(0, 260))}${a.resumo.length > 260 ? "…" : ""}</div></div></li>`).join("")}</ul>`
+      : '<p class="suave">Nenhum ato identificado.</p>'}</div></section>`;
+}
+function secaoAudit(r) {
+  return `<section class="painel secao" id="s-audit"><header><h2>Histórico de alterações</h2></header><div class="corpo">
+    ${(r.auditoria || []).length ? `<table class="lista"><tbody>${r.auditoria.map(a => `<tr><td class="suave peq" style="white-space:nowrap">${dataHora(a.quando)}</td><td>${esc(a.usuario || "")}</td><td>${esc(a.acao)}</td><td class="peq suave">${esc((a.detalhe || "").slice(0, 200))}</td></tr>`).join("")}</tbody></table>` : '<p class="suave">Sem registros.</p>'}
+  </div></section>`;
+}
+
+function irPagina(n, trecho, ato) {
+  const f = $("#pdf");
+  if (!f) return;
+  const id = ATUAL.id;
+  f.src = "about:blank";
+  setTimeout(() => (f.src = `/api/analises/${id}/pdf#page=${n}&view=FitH`), 30);
+  const t = $("#trecho");
+  if (trecho) {
+    t.innerHTML = `<b>Origem: ${esc(ato ? ato + ", " : "")}página ${n}</b> — “${esc(trecho)}” <button class="btn-ico" data-fechar>Fechar</button>`;
+    t.classList.remove("oculto");
+    $("[data-fechar]", t).onclick = () => t.classList.add("oculto");
+  }
+}
+
+function ligarResultado(id, res) {
+  const dados = $("#dados");
+  dados.addEventListener("click", async e => {
+    const f = e.target.closest(".fonte");
+    if (f) { irPagina(f.dataset.pagina, f.dataset.trecho, f.dataset.ato); return; }
+    const c = e.target.closest("[data-copiar]");
+    if (c) { copiar(c.dataset.copiar); return; }
+    const ed = e.target.closest("[data-editar]");
+    if (ed) { editarInline(id, ed.closest(".val")); return; }
+    const s = e.target.closest("[data-s]");
+    if (s) { e.preventDefault(); $(s.getAttribute("href")).scrollIntoView({ behavior: "smooth" }); }
+  });
+  $("#copiar-resumo").onclick = () => copiar(resumoTexto(res));
+  $("#reproc").onclick = () => reprocessar(id);
+  $("#excluir").onclick = async () => {
+    const ok = await dialogo({ titulo: "Excluir análise", corpo: "<p>A análise e o PDF enviado serão removidos do servidor. Esta ação não pode ser desfeita.</p>", ok: "Excluir" });
+    if (!ok) return;
+    await api(`/api/analises/${id}`, { method: "DELETE" });
+    localStorage.removeItem("analiseAtual");
+    toast("Análise excluída"); location.hash = "#/historico";
+  };
+  if ($("#conferir")) $("#conferir").onclick = () => registrarConferencia(id, res);
+  if ($("#reabrir")) $("#reabrir").onclick = async () => {
+    if (!(await exigirUsuario())) return;
+    await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "pendente", observacao: "Reaberta para revisão" } });
+    navegar();
+  };
+  $("#editar-props").onclick = () => editarProprietarios(id, res);
+}
+
+async function editarInline(id, val) {
+  if (!(await exigirUsuario())) return;
+  const caminho = val.dataset.caminho;
+  const atual = $(".conteudo", val).childNodes[0]?.textContent?.trim() || "";
+  const antes = val.innerHTML;
+  const v = $(".conteudo .nl", val) ? "" : atual;
+  val.innerHTML = `<form class="edit-inline"><input value="${esc(v)}" aria-label="Novo valor"><button class="btn primario">Salvar</button><button type="button" class="btn" data-cancelar>Cancelar</button></form>`;
+  const inp = $("input", val);
+  inp.focus(); inp.select();
+  $("[data-cancelar]", val).onclick = () => (val.innerHTML = antes);
+  $("form", val).onsubmit = async ev => {
+    ev.preventDefault();
+    let valor = inp.value.trim();
+    if (/^imovel\.(terreno\.(area|medidas\.\w+\.medida)|edificacoes\.area_construida)$/.test(caminho) && valor) {
+      const n = Number(valor.replace(/\./g, "").replace(",", "."));
+      if (Number.isNaN(n)) { toast("Informe um número (ex.: 360,00)", true); return; }
+      valor = n;
+    }
+    try {
+      await api(`/api/analises/${id}/campo`, { method: "PATCH", json: { caminho, valor: valor === "" ? null : valor } });
+      toast("Campo atualizado"); navegar();
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+async function editarProprietarios(id, res) {
+  if (!(await exigirUsuario())) return;
+  const corpo = $("#props-corpo");
+  const linhas = res.proprietarios.atuais.map(p => ({ ...p }));
+  const regimes = ["", "Comunhão parcial de bens", "Comunhão universal de bens", "Separação total de bens", "Separação obrigatória de bens", "Participação final nos aquestos"];
+  const render = () => {
+    corpo.innerHTML = `<div class="aviso alerta" style="margin-bottom:10px">Edite somente com base no documento. As alterações ficam registradas com seu nome e anulam conferência anterior.</div>
+      <table class="lista"><thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>%</th><th>Cônjuge</th><th>Regime</th><th>Ato</th><th>Data</th><th></th></tr></thead><tbody>
+      ${linhas.map((p, i) => `<tr data-i="${i}">
+        <td><input data-k="nome" value="${esc(p.nome || "")}" style="width:100%"></td>
+        <td><input data-k="documento" value="${esc(p.documento || "")}" size="16"></td>
+        <td><input data-k="percentual" value="${p.percentual != null ? String(p.percentual).replace(".", ",") : ""}" size="6"></td>
+        <td><input data-k="conjuge" value="${esc(p.conjuge || "")}"></td>
+        <td><select data-k="regime">${regimes.map(r => `<option ${r === (p.regime || "") ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></td>
+        <td><input data-k="ato_aquisicao" value="${esc(p.ato_aquisicao || "")}" size="6"></td>
+        <td><input data-k="data_aquisicao" type="date" value="${esc((p.data_aquisicao || "").slice(0, 10))}"></td>
+        <td><button class="btn-ico" data-rem="${i}">Remover</button></td></tr>`).join("")}
+      </tbody></table>
+      <div class="acoes" style="margin-top:10px"><button class="btn" id="add">Adicionar proprietário</button><span id="soma-ed" class="suave"></span>
+        <span style="margin-left:auto"></span><button class="btn" id="cancel">Cancelar</button><button class="btn primario" id="salvar">Salvar proprietários</button></div>`;
+    const somar = () => {
+      const v = linhas.map(p => p.percentual === "" || p.percentual == null ? null : Number(String(p.percentual).replace(",", ".")));
+      $("#soma-ed").textContent = v.some(x => x === null || Number.isNaN(x)) ? "Soma: não verificável" : "Soma: " + pctFmt(v.reduce((a, b) => a + b, 0));
+    };
+    $$("tr[data-i] [data-k]", corpo).forEach(inp => (inp.oninput = () => {
+      const i = +inp.closest("tr").dataset.i; linhas[i][inp.dataset.k] = inp.value; somar();
+    }));
+    $$("[data-rem]", corpo).forEach(b => (b.onclick = () => { linhas.splice(+b.dataset.rem, 1); render(); }));
+    $("#add").onclick = () => { linhas.push({ nome: "", obs: ["Incluído manualmente."] }); render(); };
+    $("#cancel").onclick = () => navegar();
+    $("#salvar").onclick = async () => {
+      const envio = linhas.map(p => ({ ...p, percentual: p.percentual === "" || p.percentual == null ? null : String(p.percentual).replace(",", "."),
+        regime: p.regime || null, data_aquisicao: p.data_aquisicao || null }));
+      try { await api(`/api/analises/${id}/proprietarios`, { method: "PUT", json: { atuais: envio } }); toast("Proprietários atualizados"); navegar(); }
+      catch (e) { toast(e.message, true); }
+    };
+    somar();
+  };
+  render();
+}
+
+async function registrarConferencia(id, res) {
+  if (!(await exigirUsuario())) return;
+  const soma = res.proprietarios.soma_percentual;
+  const somaOk = soma !== null && soma !== undefined && Math.abs(soma - 100) < 0.01;
+  const nErro = (res.pendencias || []).filter(p => p.nivel === "erro").length;
+  const r = await dialogo({
+    titulo: "Registrar conferência",
+    corpo: `<p class="suave">Confirme que os dados foram conferidos com a matrícula original por <b>${esc(usuario())}</b>.</p>
+      ${nErro ? `<div class="aviso erro" style="margin:8px 0">Há ${nErro} pendência(s) crítica(s). Confira cada uma antes de prosseguir.</div>` : ""}
+      ${!somaOk ? `<div class="aviso alerta" style="margin:8px 0">A soma dos percentuais não é 100% ou não é verificável. Justifique na observação.</div>` : ""}
+      <label class="chk"><input type="checkbox" name="c1" required> Conferi os proprietários atuais, documentos e percentuais com os atos da matrícula.</label>
+      <label class="chk"><input type="checkbox" name="c2" required> Conferi identificação, áreas, medidas e confrontantes.</label>
+      <label class="chk"><input type="checkbox" name="c3" required> Analisei todas as pendências e observações listadas.</label>
+      <label class="peq suave">Observação${somaOk ? " (opcional)" : " (obrigatória)"}</label><textarea name="obs" rows="3"></textarea>`,
+    ok: "Registrar conferência",
+    validar: d => (!somaOk && !d.obs.trim() ? "Informe a justificativa na observação." : null),
+  });
+  if (!r) return;
+  try { await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "conferido", observacao: r.obs || null } }); toast("Conferência registrada"); navegar(); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function reprocessar(id) {
+  const ok = await dialogo({ titulo: "Reprocessar documento", corpo: "<p>O PDF será lido novamente. Edições manuais e a conferência desta análise serão substituídas pela nova leitura (o histórico é mantido).</p>", ok: "Reprocessar" });
+  if (!ok) return;
+  await api(`/api/analises/${id}/reprocessar`, { method: "POST" });
+  navegar();
+}
+
+function resumoTexto(res) {
+  const i = res.imovel.identificacao, t = res.imovel.terreno, e = res.imovel.edificacoes;
+  const v = (c, s = "") => valorTxt(c, s) ?? "Não localizado";
+  const linhas = [
+    `Matrícula: ${v(i.matricula)}`, `Inscrição imobiliária: ${v(i.inscricao_imobiliaria)}`, `Endereço: ${v(i.endereco)}`, `Bairro: ${v(i.bairro)}`,
+    `Lote/Quadra/Loteamento: ${v(i.lote)} / ${v(i.quadra)} / ${v(i.loteamento)}`, `Área do terreno: ${v(t.area, " m²")}`, `Área construída: ${v(e.area_construida, " m²")}`,
+    `Proprietários atuais:`,
+    ...res.proprietarios.atuais.map(p => `  - ${p.nome || "?"} (${p.documento || "doc. não localizado"}) — ${p.percentual != null ? pctFmt(p.percentual) : "percentual não declarado"}${p.conjuge ? ` — cônjuge: ${p.conjuge}${p.regime ? " (" + p.regime + ")" : ""}` : ""} — ${p.ato_aquisicao || ""} ${dataBr(p.data_aquisicao) || ""}`),
+    `Conferência: ${res.conferencia.status === "conferido" ? "conferido por " + res.conferencia.por : "PENDENTE"}`,
+  ];
+  return linhas.join("\n");
+}
+
+/* ------------------------------------------------------------ CROQUI */
+function croquiSVG(cr, mat) {
+  const W = 1000, H = 680, m = 0.2;
+  const pts = cr.vertices.map(v => [v.x, v.y]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+  const dx = Math.max(maxx - minx, 0.01), dy = Math.max(maxy - miny, 0.01);
+  const k = Math.min(W * (1 - 2 * m) / dx, (H - 60) * (1 - 2 * m) / dy);
+  const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+  const T = p => [W / 2 + (p[0] - cx) * k, (H - 40) / 2 - (p[1] - cy) * k];
+  const tp = pts.map(T);
+  const gx = tp.reduce((a, p) => a + p[0], 0) / tp.length, gy = tp.reduce((a, p) => a + p[1], 0) / tp.length;
+  const f = n => Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="croqui-svg" font-family="IBM Plex Sans, Segoe UI, Arial, sans-serif">
+    <rect width="${W}" height="${H}" fill="#fff"/>
+    <defs><pattern id="grade" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#f0ede6" stroke-width="1"/></pattern></defs>
+    <rect width="${W}" height="${H - 40}" fill="url(#grade)"/>
+    <polygon points="${tp.map(p => p.join(",")).join(" ")}" fill="#e6f1f9" stroke="#0072bc" stroke-width="2.2" stroke-linejoin="round"/>`;
+  cr.lados.forEach(l => {
+    const a = tp[l.de], b = tp[l.para];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    let ex = b[0] - a[0], ey = b[1] - a[1];
+    const n = Math.hypot(ex, ey) || 1;
+    let nx = -ey / n, ny = ex / n;
+    if ((mx + nx - gx) ** 2 + (my + ny - gy) ** 2 < (mx - nx - gx) ** 2 + (my - ny - gy) ** 2) { nx = -nx; ny = -ny; }
+    let ang = Math.atan2(ey, ex) * 180 / Math.PI;
+    if (ang > 90 || ang < -90) ang += 180;
+    const lx = mx + nx * 20, ly = my + ny * 20, cx2 = mx + nx * 42, cy2 = my + ny * 42;
+    s += `<text x="${lx}" y="${ly}" transform="rotate(${ang} ${lx} ${ly})" text-anchor="middle" dominant-baseline="middle" font-size="19" font-weight="600" fill="#1f2933">${f(l.distancia)} m</text>`;
+    if (l.confrontante) {
+      const txt = l.confrontante.length > 52 ? l.confrontante.slice(0, 50) + "…" : l.confrontante;
+      s += `<text x="${cx2}" y="${cy2}" transform="rotate(${ang} ${cx2} ${cy2})" text-anchor="middle" dominant-baseline="middle" font-size="15" fill="#5a6470">${esc(txt)}</text>`;
+    }
+  });
+  cr.vertices.forEach((v, i) => {
+    const p = tp[i];
+    const vx = p[0] - gx, vy = p[1] - gy, nv = Math.hypot(vx, vy) || 1;
+    s += `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#0072bc"/><text x="${p[0] + vx / nv * 18}" y="${p[1] + vy / nv * 18}" text-anchor="middle" dominant-baseline="middle" font-size="18" font-weight="700" fill="#c8441c">${esc(v.id)}</text>`;
+  });
+  if (cr.orientacao === "norte_quadricula" || cr.orientacao === "azimutes_do_memorial") {
+    s += `<g transform="translate(${W - 50} 30)"><path d="M0 0 L-11 44 L0 34 L11 44 Z" fill="#1f2933"/><text x="0" y="-6" text-anchor="middle" font-size="16" font-weight="700">N</text>
+      <text x="0" y="60" text-anchor="middle" font-size="10" fill="#5a6470">${cr.orientacao === "norte_quadricula" ? "quadrícula UTM" : "azimutes"}</text></g>`;
+  } else {
+    s += `<text x="${W - 16}" y="24" text-anchor="end" font-size="12" fill="#a14a00">Orientação ao norte não determinada</text>`;
+  }
+  // escala gráfica
+  const largura = W / k, alvo = largura / 5, p10 = Math.pow(10, Math.floor(Math.log10(alvo)));
+  const L = [1, 2, 5, 10].map(x => x * p10).find(x => x >= alvo) || 10 * p10;
+  const lp = L * k, bx = 24, by = H - 66;
+  for (let i = 0; i < 4; i++) s += `<rect x="${bx + i * lp / 4}" y="${by}" width="${lp / 4}" height="7" fill="${i % 2 ? "#fff" : "#1f2933"}" stroke="#1f2933"/>`;
+  s += `<text x="${bx}" y="${by - 6}" font-size="11">0</text><text x="${bx + lp}" y="${by - 6}" font-size="11" text-anchor="middle">${L >= 1 ? L.toLocaleString("pt-BR") : f(L)} m</text>`;
+  s += `<rect x="0" y="${H - 40}" width="${W}" height="40" fill="#0072bc"/>${["#ffcb04", "#f15a30", "#00a77e", "#00aeef"].map((c, i) => `<rect x="${i * W / 4}" y="${H - 44}" width="${W / 4}" height="4" fill="${c}"/>`).join("")}
+    <text x="16" y="${H - 15}" font-size="14" font-weight="700" fill="#fff">Matrícula nº ${esc(mat || "—")}</text>
+    <text x="${W - 16}" y="${H - 15}" font-size="12.5" fill="#fff0d9" text-anchor="end">Área calculada ${f(cr.area_calculada)} m² · registrada ${cr.area_registrada ? f(cr.area_registrada) + " m²" : "não localizada"}${cr.diferenca_area_pct != null ? ` · dif. ${cr.diferenca_area_pct > 0 ? "+" : ""}${f(cr.diferenca_area_pct)}%` : ""}${cr.sistema.datum_nome ? " · " + esc(cr.sistema.datum_nome) + (cr.sistema.fuso ? " UTM " + cr.sistema.fuso + "S" : "") : ""}</text>
+    <text x="${W / 2}" y="${H - 52}" font-size="11" fill="#a14a00" text-anchor="middle">Representação para conferência cadastral — não substitui levantamento topográfico oficial.</text></svg>`;
+  return s;
+}
+
+function baixar(blob, nome) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function exportarPNG(svg, nome) {
+  const img = new Image();
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = 2000; c.height = 1360;
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    c.toBlob(b => baixar(b, nome), "image/png");
+  };
+  img.src = url;
+}
+
+async function paginaCroqui(id) {
+  const r = await api(`/api/analises/${id}`);
+  if (r.status !== "concluida") { location.hash = `#/analise/${id}`; return; }
+  const res = r.resultado, cr = res.croqui, mat = res.imovel.identificacao.matricula.valor;
+  const s = cr.sistema;
+  const nomeBase = `croqui_matricula_${String(mat || id).replace(/\D/g, "")}`;
+  const sel = (v, atual) => `<option value="${v[0]}" ${v[0] === atual ? "selected" : ""}>${v[1]}</option>`;
+  const datums = [["", "— não identificado —"], ["SIRGAS2000", "SIRGAS 2000"], ["SAD69", "SAD 69"], ["WGS84", "WGS 84"], ["CORREGO_ALEGRE", "Córrego Alegre"]];
+  app.innerHTML = `<div class="pagina">
+    <div class="cabecalho"><div><h1>Croqui e mapa — Matrícula ${esc(mat || "não identificada")}</h1>
+      <div class="sub"><a href="#/analise/${id}">Voltar ao resultado</a></div></div>
+      <div class="acoes">${cr.possivel ? `
+        <a class="btn" href="/api/analises/${id}/croqui.pdf">PDF</a><button class="btn" id="png">PNG</button><button class="btn" id="svg">SVG</button>
+        <a class="btn ${cr.georreferenciado ? "" : "oculto"}" href="/api/analises/${id}/croqui.kml">KML</a>
+        <a class="btn ${cr.georreferenciado ? "" : "oculto"}" href="/api/analises/${id}/croqui.geojson">GeoJSON</a>` : ""}</div></div>
+    ${!cr.possivel ? `<div class="aviso info" style="margin-bottom:16px"><b>Não foi possível gerar o croqui.</b> ${esc(cr.motivo || "")}<br><span class="peq">O sistema não completa coordenadas, medidas ou ângulos ausentes. Se a matrícula tiver medidas que não foram lidas corretamente, corrija-as na aba Terreno do resultado.</span></div>` : ""}
+    ${cr.possivel ? `<div class="croqui-layout">
+      <section class="painel"><div class="metricas">
+          <div><div class="v">${num(cr.area_calculada)} m²</div><div class="r">Área calculada</div></div>
+          <div><div class="v">${cr.area_registrada ? num(cr.area_registrada) + " m²" : "—"}</div><div class="r">Área registrada</div></div>
+          <div><div class="v" style="color:${cr.diferenca_area_pct == null ? "inherit" : Math.abs(cr.diferenca_area_pct) > 5 ? "var(--cor-erro)" : Math.abs(cr.diferenca_area_pct) > 1 ? "var(--cor-alerta)" : "var(--cor-ok)"}">${cr.diferenca_area != null ? num(cr.diferenca_area) + " m²" : "—"}</div><div class="r">Diferença ${cr.diferenca_area_pct != null ? "(" + num(cr.diferenca_area_pct) + "%)" : ""}</div></div>
+          <div><div class="v">${num(cr.perimetro)} m</div><div class="r">Perímetro${cr.fechamento ? ` · fechamento ${num(cr.fechamento.erro_linear, 3)} m (${esc(cr.fechamento.precisao)})` : ""}</div></div></div>
+        <div id="svg-area">${croquiSVG(cr, mat)}</div>
+        <div class="legenda-croqui">Representação para conferência cadastral, gerada a partir das informações da matrícula. Não substitui levantamento topográfico oficial.</div></section>
+      <section class="painel"><header><h2>Localização</h2>
+          <span class="peq suave">${cr.georreferenciado ? `${esc(s.datum_nome)} · fuso ${s.fuso}S · EPSG:${s.epsg}${s.precisao_datum ? " · conversão " + esc(s.precisao_datum) : ""}` : "Imóvel não posicionado"}</span></header>
+        ${cr.georreferenciado && STATUS?.mapa?.habilitado ? '<div id="mapa"></div>' : `<div class="corpo"><div class="aviso ${cr.metodo === "medidas_retangulo" || (cr.metodo === "memorial_azimutes" && !cr.vertices.some(v => v.lat)) ? "info" : "alerta"}">
+          ${cr.metodo === "medidas_retangulo" || cr.metodo === "memorial_azimutes" && !cr.coordenadas_encontradas ? "A matrícula não traz coordenadas: o imóvel não pode ser posicionado no mapa sem levantamento." : !STATUS?.mapa?.habilitado ? "Mapa desabilitado na configuração do servidor." : "Há coordenadas, mas o sistema de referência (datum/fuso) não foi identificado no documento. Informe-o abaixo, com base na matrícula ou no memorial, para posicionar o imóvel."}</div></div>`}
+        <div class="corpo ${cr.coordenadas_encontradas ? "" : "oculto"}" style="border-top:1px solid var(--cor-linha)">
+          <h3>Sistema de referência</h3>
+          <div class="form-linha">
+            <label>Datum<select id="datum">${datums.map(d => sel(d, s.datum || "")).join("")}</select></label>
+            <label>Fuso UTM (S)<input id="fuso" type="number" min="18" max="25" value="${s.fuso || ""}" placeholder="22" style="width:90px"></label>
+            <button class="btn" id="aplicar-sis">Aplicar</button>
+            ${s.origem === "informado_pelo_usuario" ? '<button class="btn" id="limpar-sis">Usar o do documento</button>' : ""}
+          </div>
+          <p class="peq suave" style="margin-bottom:0">Origem: ${s.origem === "informado_pelo_usuario" ? "<b>informado pelo usuário</b> (registrado no histórico)" : "documento"}${s.fonte_datum ? ` · ${fonteTexto(s.fonte_datum)}` : ""}. Porto Belo está no fuso 22 (meridiano central 51° W).</p>
+        </div></section></div>` : ""}
+    ${(cr.alertas || []).length ? `<section class="painel" style="margin-top:16px"><header><h2>Validações da geometria</h2></header><div class="corpo">
+      ${cr.alertas.map(a => `<div class="pendencia"><span class="selo ${a.nivel}">${{ erro: "Crítica", alerta: "Alerta", info: "Info" }[a.nivel]}</span><span>${esc(a.mensagem)}</span><span></span></div>`).join("")}</div></section>` : ""}
+  </div>`;
+  if (!cr.possivel) return;
+  const svg = () => $("#svg-area").innerHTML;
+  $("#png").onclick = () => exportarPNG(svg(), nomeBase + ".png");
+  $("#svg").onclick = () => baixar(new Blob([svg()], { type: "image/svg+xml" }), nomeBase + ".svg");
+  $("#aplicar-sis").onclick = async () => {
+    if (!(await exigirUsuario())) return;
+    const datum = $("#datum").value || null, fuso = $("#fuso").value ? +$("#fuso").value : null;
+    if (datum && !fuso && cr.metodo !== "coordenadas_geograficas") { toast("Informe também o fuso UTM.", true); return; }
+    try { await api(`/api/analises/${id}/croqui/sistema`, { method: "POST", json: { datum, fuso } }); toast("Sistema de referência aplicado"); navegar(); }
+    catch (e) { toast(e.message, true); }
+  };
+  if ($("#limpar-sis")) $("#limpar-sis").onclick = async () => { await api(`/api/analises/${id}/croqui/sistema`, { method: "POST", json: {} }); navegar(); };
+  if (cr.georreferenciado && $("#mapa")) montarMapa(cr);
+}
+function fonteTexto(f) { return `p. ${f.pagina}: “${esc((f.trecho || "").slice(0, 80))}”`; }
+
+function montarMapa(cr) {
+  const sat = L.tileLayer(STATUS.mapa.satelite, { maxZoom: 21, maxNativeZoom: 18, attribution: "Imagens: Esri, Maxar, Earthstar Geographics" });
+  const ruas = L.tileLayer(STATUS.mapa.ruas, { maxZoom: 21, maxNativeZoom: 19, attribution: "© colaboradores do OpenStreetMap" });
+  mapa = L.map("mapa", { layers: [sat], zoomControl: true });
+  L.control.layers({ "Satélite": sat, "Ruas": ruas }, null, { position: "topright" }).addTo(mapa);
+  L.control.scale({ imperial: false }).addTo(mapa);
+  const ll = cr.vertices.map(v => [v.lat, v.lon]);
+  const pol = L.polygon(ll, { color: "#ffcb04", weight: 3, fillColor: "#ffcb04", fillOpacity: 0.15 }).addTo(mapa);
+  cr.vertices.forEach((v, i) => {
+    L.circleMarker([v.lat, v.lon], { radius: 5, color: "#0072bc", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+      .bindTooltip(`${v.id}`, { permanent: true, direction: "top", className: "rot-vertice" })
+      .bindPopup(`<b>${esc(v.id)}</b><br>E ${num(v.x, 3)} · N ${num(v.y, 3)}<br>${v.lat.toFixed(7)}, ${v.lon.toFixed(7)}<br>${esc(cr.lados[i].confrontante || "")}`)
+      .addTo(mapa);
+  });
+  mapa.fitBounds(pol.getBounds(), { padding: [40, 40], maxZoom: 19 });
+}
+
+/* ------------------------------------------------------------ início */
+mostrarUsuario();
+carregarStatus().then(navegar);
+setInterval(carregarStatus, 30000);

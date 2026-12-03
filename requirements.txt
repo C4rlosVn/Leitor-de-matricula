@@ -1,0 +1,11 @@
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+pydantic==2.14.4
+pymupdf==2.2
+pytesseract==0.3.13
+pillow==13.0.0
+reportlab==5.1.3
+httpx==0.29.0
+# Opcional: somente se IA_PROVEDOR=anthropic
+anthropic==2.16.0
