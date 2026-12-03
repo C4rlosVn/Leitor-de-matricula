@@ -3,35 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Análise de Matrículas · Cadastro Imobiliário</title>
-<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<title>Análise de Matrículas · Porto Belo</title>
+<meta name="theme-color" content="#0072bc">
 <link rel="icon" href="/static/marca/icone.png">
+<link rel="preload" href="/static/fontes/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<aside class="lateral">
-  <a class="marca" href="#/" title="Painel">
-    <img src="/static/marca/porto-belo-horizontal-areia.png" alt="Porto Belo — Belo de ver. Melhor de viver." width="200" height="34">
-    <div class="marca-setor">Cadastro Imobiliário<span>Análise de matrículas</span></div>
+<aside class="lateral" id="lateral" aria-label="Menu principal">
+  <a class="lateral-marca" href="#/" title="Ir para o Painel" aria-label="Análise de Matrículas — ir para o Painel">
+    <img src="/static/marca/governo-porto-belo-branco.png" alt="" width="164" height="56">
+    <div class="lateral-sistema">
+      <strong>Análise de Matrículas</strong>
+      <span>Cadastro Imobiliário · Prefeitura de Porto Belo</span>
+    </div>
   </a>
-  <nav class="menu">
-    <a href="#/" data-rota="dashboard">Painel</a>
-    <a href="#/nova" data-rota="nova">Nova análise</a>
-    <a href="#/historico" data-rota="historico">Histórico</a>
-    <span class="menu-sep">Análise aberta</span>
-    <a href="#" data-rota="analise" class="menu-ctx" id="menu-resultado">Resultado</a>
-    <a href="#" data-rota="croqui" class="menu-ctx" id="menu-croqui">Croqui e mapa</a>
+  <nav class="menu" aria-label="Páginas">
+    <div class="menu-titulo">Matrículas</div>
+    <a href="#/" data-rota="dashboard"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-painel"/></svg>Painel</a>
+    <a href="#/nova" data-rota="nova"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-upload"/></svg>Nova análise</a>
+    <a href="#/historico" data-rota="historico"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-historico"/></svg>Histórico</a>
+    <div class="menu-titulo">Análise aberta</div>
+    <a href="#" data-rota="analise" id="menu-resultado"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-doc"/></svg>Resultado</a>
+    <a href="#" data-rota="croqui" id="menu-croqui"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-mapa"/></svg>Croqui e mapa</a>
   </nav>
-  <div class="lateral-rodape">
+  <button type="button" class="menu-natal" id="menu-natal" hidden><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-natal"/></svg><span></span></button>
+  <div class="lateral-rodape" id="area-usuario">
     <div class="usuario">
-      <span class="rotulo">Servidor</span>
-      <button class="link" id="btn-usuario">Identificar-se</button>
+      <span class="usuario-avatar" id="usuario-avatar" aria-hidden="true">?</span>
+      <div class="usuario-dados">
+        <div class="usuario-nome" id="usuario-nome">Não identificado</div>
+        <div class="usuario-papel">Servidor responsável</div>
+      </div>
+      <button type="button" class="icone-btn" id="btn-usuario" title="Identificar-se" aria-label="Identificar-se"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-editar"/></svg></button>
     </div>
     <div id="status-servidor" class="status-servidor"></div>
-    <img class="selo-governo" src="/static/marca/governo-porto-belo-branco.png" alt="Governo de Porto Belo — portobelo.sc.gov.br" width="150" height="51">
   </div>
+  <img class="ondas" src="/static/marca/ondas.svg" alt="">
 </aside>
-<main id="app" tabindex="-1"></main>
+<div class="fundo-menu" id="fundo-menu" hidden></div>
+<div class="area-principal">
+  <header class="topo-movel">
+    <button type="button" class="icone-btn" id="abrir-menu" aria-label="Abrir menu" aria-controls="lateral" aria-expanded="false"><svg class="icone" aria-hidden="true"><use href="/static/icones.svg#i-menu"/></svg></button>
+    <a href="#/" class="topo-marca" aria-label="Ir para o Painel"><img src="/static/marca/governo-porto-belo-branco.png" alt="Governo de Porto Belo"></a>
+  </header>
+  <main id="app" tabindex="-1"></main>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>
 <script src="/static/vendor/leaflet.js"></script>

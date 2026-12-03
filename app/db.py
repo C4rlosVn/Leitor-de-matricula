@@ -131,7 +131,7 @@ COLS = ["id", "arquivo", "arquivo_salvo", "hash", "criado_em", "atualizado_em", 
 LISTA = [c for c in COLS if c not in ("resultado", "paginas")]
 
 
-def listar(busca=None, status=None, conferencia=None, limite=200, offset=0):
+def listar(busca=None, status=None, conferencia=None, limite=200, offset=0, critica=False):
     sql = f"SELECT {', '.join(LISTA)} FROM analises WHERE 1=1"
     args = []
     if busca:
@@ -140,9 +140,14 @@ def listar(busca=None, status=None, conferencia=None, limite=200, offset=0):
     if status:
         sql += " AND status=?"
         args.append(status)
-    if conferencia:
+    # mesmos critérios dos indicadores do painel (estatisticas)
+    if conferencia == "pendente":
+        sql += " AND status='concluida' AND conferencia!='conferido'"
+    elif conferencia:
         sql += " AND conferencia=?"
         args.append(conferencia)
+    if critica:
+        sql += " AND status='concluida' AND n_erros>0 AND conferencia!='conferido'"
     sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
     args += [limite, offset]
     with conectar() as con:

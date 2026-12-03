@@ -71,16 +71,82 @@ function seloPend(r) {
   return p.join(" ") || (r.status === "concluida" ? '<span class="suave peq">—</span>' : "");
 }
 
+/* ------------------------------------------------------------ ícones e clima de Natal */
+// Ícones Lucide do mesmo conjunto do Portal de Logradouros (web/icones.svg).
+const ic = (nome, classe = "icone") => `<svg class="${classe}" aria-hidden="true"><use href="/static/icones.svg#i-${nome}"/></svg>`;
+
+// Clima de Natal: luzes, neve e pinheiro, de 1º de dezembro a 6 de janeiro, igual ao Portal de Logradouros.
+// Usa só as cores institucionais, não mexe na marca e cada pessoa pode desligar no menu.
+const NATAL_CHAVE = "natal-desligado";
+const naEpoca = (d = new Date()) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+const natalDesligado = () => { try { return localStorage.getItem(NATAL_CHAVE) === "1"; } catch (_) { return false; } };
+const natalLigado = () => naEpoca() && !natalDesligado();
+const LAMPADAS = [[10, 8], [32, 17], [60, 21], [88, 17], [110, 8]];
+const trechoLuzes = k => `<svg viewBox="0 0 120 36"><path d="M0 2 Q60 36 120 2" fill="none" stroke="#003d66" stroke-opacity=".6" stroke-width="2"/>${LAMPADAS.map(([x, y], n) =>
+  `<g class="natal-l natal-l${(k * 5 + n) % 4}"><rect x="${x - 2}" y="${y - 3}" width="4" height="4" rx="1" fill="#003d66"/><ellipse cx="${x}" cy="${y + 6}" rx="4" ry="6"/></g>`).join("")}</svg>`;
+const luzes = (n = 16) => `<div class="natal-luzes" aria-hidden="true">${Array.from({ length: n }, (_, k) => trechoLuzes(k)).join("")}</div>`;
+// posições fixas (sem sorteio) para a neve não "pular" quando a tela é redesenhada
+const neve = n => `<div class="natal-neve" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
+  const floco = i % 4 === 0;
+  return `<i class="${floco ? "floco" : ""}" style="left:${(i * 37 + 4) % 98}%;--t:${floco ? 11 + (i % 3) * 3 : 3 + (i % 3)}px;--d:${10 + ((i * 5) % 9)}s;--a:-${(i * 7) % 19}s">${floco ? ic("floco") : ""}</i>`;
+}).join("")}</div>`;
+const BOLAS = [[84, 52, "f15a30"], [104, 46, "ffcb04"], [76, 82, "00bfd7"], [98, 80, "f15a30"], [116, 84, "ffcb04"], [64, 112, "ffcb04"], [86, 113, "f15a30"], [108, 110, "00bfd7"], [125, 115, "f15a30"]];
+const cenaNatal = (classe = "natal-cena") => `<svg class="${classe}" viewBox="0 0 190 150" aria-hidden="true">
+  <ellipse cx="95" cy="142" rx="92" ry="8" fill="#003d66" opacity=".18"/>
+  <rect x="86" y="118" width="16" height="24" rx="2" fill="#7a4d0b"/>
+  <path d="M94 62 L142 122 Q94 134 46 122 Z" fill="#008463"/><path d="M94 40 L132 92 Q94 103 56 92 Z" fill="#00966f"/><path d="M94 20 L122 63 Q94 72 66 63 Z" fill="#00a77e"/>
+  <path d="M68 62 Q94 72 120 62 M58 91 Q94 104 130 91 M49 121 Q94 134 139 121" fill="none" stroke="#fff0d9" stroke-width="3" stroke-linecap="round"/>
+  <path class="natal-estrela" d="M94 3 l4.6 9.6 10.6 1.4 -7.8 7.3 2 10.5 -9.4 -5.2 -9.4 5.2 2 -10.5 -7.8 -7.3 10.6 -1.4 z" fill="#ffcb04"/>
+  ${BOLAS.map(([x, y, c], n) => `<circle class="natal-bola" style="--a:-${((n * 4) % 9) / 4}s" cx="${x}" cy="${y}" r="4.6" fill="#${c}"/>`).join("")}
+  <rect x="22" y="114" width="36" height="28" rx="3" fill="#f15a30"/><rect x="36" y="114" width="8" height="28" fill="#ffcb04"/><path d="M40 114 q-16 -16 -14 -3 q2 5 14 3 q16 -16 14 -3 q-2 5 -14 3" fill="#ffcb04"/>
+  <rect x="128" y="120" width="44" height="22" rx="3" fill="#0072bc" stroke="#fff" stroke-opacity=".35"/><rect x="145" y="120" width="9" height="22" fill="#00bfd7"/><path d="M149 120 q-15 -14 -13 -2 q2 4 13 2 q15 -14 13 -2 q-2 4 -13 2" fill="#00bfd7"/>
+  <rect x="58" y="126" width="22" height="16" rx="2" fill="#ffcb04"/><rect x="67" y="126" width="5" height="16" fill="#f15a30"/>
+</svg>`;
+const CORES_FESTAO = ["f15a30", "ffcb04", "00bfd7", "f15a30", "ffcb04", "00bfd7", "f15a30", "ffcb04"];
+const festao = () => `<div class="natal-festao" aria-hidden="true">${CORES_FESTAO.map((c, k) => `<svg viewBox="0 0 100 34">
+  <path d="M0 5 Q50 30 100 5" fill="none" stroke="#006b50" stroke-width="10" stroke-linecap="round"/>
+  <path d="M0 5 Q50 30 100 5" fill="none" stroke="#00a77e" stroke-width="6" stroke-dasharray="2 3" stroke-linecap="round"/>
+  <rect x="47" y="17" width="6" height="4" rx="1" fill="#fff0d9"/><circle class="natal-bola" style="--a:-${k * 0.5}s" cx="50" cy="26" r="6" fill="#${c}"/>
+  <ellipse cx="48" cy="24" rx="1.6" ry="2.4" fill="#fff" opacity=".5"/></svg>`).join("")}</div>`;
+function mensagemNatal(d = new Date()) {
+  if (d.getMonth() === 0) return "Feliz Ano Novo!";
+  const faltam = 25 - d.getDate();
+  if (faltam > 1) return `Faltam ${faltam} dias para o Natal`;
+  if (faltam === 1) return "Amanhã é Natal!";
+  return faltam === 0 ? "Feliz Natal!" : "Boas festas e feliz Ano Novo!";
+}
+const natalFaixa = () => (natalLigado() ? luzes() + neve(22) + cenaNatal() : "");
+const natalMensagem = () => (natalLigado() ? `<span class="natal-msg">${ic("natal")}${mensagemNatal()}</span>` : "");
+const natalFestao = () => (natalLigado() ? festao() : "");
+function iniciarNatal() {
+  const lateral = $("#lateral"), botao = $("#menu-natal");
+  const aplicar = () => {
+    $$(":scope > .natal-luzes, :scope > .natal-neve, :scope > .natal-menu", lateral).forEach(e => e.remove());
+    if (natalLigado()) {
+      lateral.insertAdjacentHTML("afterbegin", luzes(4) + neve(16));
+      $("#area-usuario").insertAdjacentHTML("beforebegin", cenaNatal("natal-menu"));
+    }
+    botao.hidden = !naEpoca();
+    botao.setAttribute("aria-pressed", String(natalLigado()));
+    $("span", botao).textContent = natalLigado() ? "Desligar o clima de Natal" : "Ligar o clima de Natal";
+  };
+  botao.onclick = () => {
+    try { natalDesligado() ? localStorage.removeItem(NATAL_CHAVE) : localStorage.setItem(NATAL_CHAVE, "1"); } catch (_) { /* */ }
+    aplicar();
+    navegar();
+  };
+  aplicar();
+}
+
 /* ------------------------------------------------------------ diálogo */
-function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbrir, validar }) {
+function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbrir, validar, perigo = false }) {
   return new Promise(resolve => {
     const d = $("#dlg");
     d.innerHTML = `<form method="dialog" novalidate>
-      <div class="dlg-cab"><h2>${esc(titulo)}</h2><button type="button" class="btn-ico dlg-fechar" data-x aria-label="Fechar">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
-      <div class="dlg-corpo">${corpo}</div>
+      <div class="dlg-cab"><h2>${esc(titulo)}</h2><button type="button" class="icone-btn" data-x aria-label="Fechar">${ic("fechar")}</button></div>
+      <div class="dlg-corpo">${corpo}<div class="campo-erro dlg-erro" role="alert"></div></div>
       <div class="dlg-acoes"><button class="btn" value="cancel" type="button" data-x>${esc(cancelar)}</button>
-      <button class="btn primario" value="ok" type="submit">${esc(ok)}</button></div></form>`;
+      <button class="btn ${perigo ? "perigo-cheio" : "primario"}" value="ok" type="submit">${esc(ok)}</button></div></form>`;
     const f = $("form", d);
     $$("[data-x]", d).forEach(b => (b.onclick = () => { d.close(); resolve(null); }));
     d.oncancel = () => resolve(null);
@@ -88,7 +154,8 @@ function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbr
       e.preventDefault();
       const dados = Object.fromEntries(new FormData(f).entries());
       const erro = validar ? validar(dados, f) : null;
-      if (erro) { toast(erro, true); return; }
+      // o aviso fica dentro do diálogo: um toast ficaria atrás do fundo escuro do modal
+      if (erro) { $(".dlg-erro", d).textContent = erro; return; }
       d.close(); resolve(dados);
     };
     d.showModal();
@@ -109,14 +176,23 @@ async function exigirUsuario(trocar = false) {
   if (r && r.nome.trim()) { localStorage.setItem("usuario", r.nome.trim()); mostrarUsuario(); return true; }
   return false;
 }
-function mostrarUsuario() { $("#btn-usuario").textContent = usuario() || "Identificar-se"; }
+const iniciais = nome => (nome || "").trim().split(/\s+/).filter(Boolean).map(p => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join("").toUpperCase();
+function mostrarUsuario() {
+  const u = usuario();
+  $("#usuario-nome").textContent = u || "Não identificado";
+  $("#usuario-avatar").textContent = u ? iniciais(u) : "?";
+  const b = $("#btn-usuario");
+  b.title = u ? "Trocar servidor" : "Identificar-se";
+  b.setAttribute("aria-label", b.title);
+}
 $("#btn-usuario").onclick = async () => { await exigirUsuario(true); mostrarUsuario(); };
 
 /* ------------------------------------------------------------ roteamento */
+const TITULOS = { dashboard: "Painel", nova: "Nova análise", historico: "Histórico", analise: "Resultado", croqui: "Croqui e mapa" };
 const rotas = [
   [/^#?\/?$/, paginaDashboard, "dashboard"],
   [/^#\/nova$/, paginaNova, "nova"],
-  [/^#\/historico$/, paginaHistorico, "historico"],
+  [/^#\/historico(?:\?(.*))?$/, paginaHistorico, "historico"],
   [/^#\/analise\/(\d+)$/, paginaResultado, "analise"],
   [/^#\/croqui\/(\d+)$/, paginaCroqui, "croqui"],
 ];
@@ -126,23 +202,49 @@ function navegar() {
   for (const [re, fn, nome] of rotas) {
     const m = h.match(re);
     if (m) {
-      if (m[1]) localStorage.setItem("analiseAtual", m[1]);
+      const temAnalise = nome === "analise" || nome === "croqui";
+      if (temAnalise) localStorage.setItem("analiseAtual", m[1]);
       marcarMenu(nome);
+      document.title = `${TITULOS[nome]} · Análise de Matrículas · Porto Belo`;
       app.scrollTop = 0;
-      fn(m[1]).catch(e => { app.innerHTML = `<div class="pagina"><div class="aviso erro">${esc(e.message)}</div></div>`; });
+      fn(m[1]).catch(e => {
+        const sumiu = temAnalise && /not found|não encontrad/i.test(e.message);
+        if (sumiu) { localStorage.removeItem("analiseAtual"); marcarMenu(nome); }
+        app.innerHTML = `<div class="pagina"><div class="vazio painel">${ic("alerta")}
+          <strong>${sumiu ? "Análise não encontrada" : "Não foi possível abrir esta página"}</strong>
+          <span>${sumiu ? "Ela pode ter sido excluída." : esc(e.message)}</span>
+          <div style="margin-top:16px"><a class="btn" href="#/historico">${ic("historico")}Ir para o histórico</a></div></div></div>`;
+      });
       return;
     }
   }
   location.hash = "#/";
 }
 function marcarMenu(nome) {
-  $$(".menu a").forEach(a => a.classList.toggle("ativo", a.dataset.rota === nome));
+  $$(".menu a").forEach(a => (a.dataset.rota === nome ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   const id = localStorage.getItem("analiseAtual");
-  $("#menu-resultado").href = id ? `#/analise/${id}` : "#";
-  $("#menu-croqui").href = id ? `#/croqui/${id}` : "#";
-  $("#menu-resultado").classList.toggle("desabilitado", !id);
-  $("#menu-croqui").classList.toggle("desabilitado", !id);
+  for (const [sel, rota] of [["#menu-resultado", "analise"], ["#menu-croqui", "croqui"]]) {
+    const a = $(sel);
+    a.href = id ? `#/${rota}/${id}` : "#/historico";
+    if (id) { a.removeAttribute("aria-disabled"); a.removeAttribute("tabindex"); }
+    else { a.setAttribute("aria-disabled", "true"); a.setAttribute("tabindex", "-1"); }
+  }
+  fecharMenuMovel();
 }
+// menu lateral no celular
+function fecharMenuMovel() {
+  $("#lateral").classList.remove("aberta");
+  $("#fundo-menu").hidden = true;
+  $("#abrir-menu").setAttribute("aria-expanded", "false");
+}
+$("#abrir-menu").onclick = () => {
+  $("#lateral").classList.add("aberta");
+  $("#fundo-menu").hidden = false;
+  $("#abrir-menu").setAttribute("aria-expanded", "true");
+  $(".menu a", $("#lateral")).focus();
+};
+$("#fundo-menu").onclick = fecharMenuMovel;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#lateral").classList.contains("aberta")) { fecharMenuMovel(); $("#abrir-menu").focus(); } });
 window.addEventListener("hashchange", navegar);
 
 async function carregarStatus() {
@@ -152,40 +254,67 @@ async function carregarStatus() {
     $("#status-servidor").innerHTML = `
       <span><i class="pt ${STATUS.ocr_disponivel ? "" : "off"}"></i>OCR ${STATUS.ocr_disponivel ? "disponível" : "indisponível"}</span>
       <span><i class="pt ${ia.habilitado ? "" : "off"}"></i>IA: ${ia.provedor === "nenhum" ? "desativada" : esc(ia.provedor) + (ia.habilitado ? "" : " (indisponível)")}</span>
-      <span class="suave">v${esc(STATUS.versao)}</span>`;
+      <span>v${esc(STATUS.versao)}</span>`;
   } catch (e) { $("#status-servidor").textContent = "Servidor indisponível"; }
 }
 
 /* ------------------------------------------------------------ PAINEL */
+const saudacao = () => { const h = new Date().getHours(); return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite"; };
 async function paginaDashboard() {
   const d = await api("/api/dashboard");
   const e = d.estatisticas;
+  const nome = usuario().trim().split(/\s+/)[0];
+  const card = (rot, val, icone, sub, href, classe = "") => `
+    <a class="painel indicador ${classe}" href="${href}">
+      <div class="indicador-topo"><span class="indicador-rotulo">${rot}</span><span class="indicador-icone">${ic(icone)}</span></div>
+      <div class="indicador-valor">${val}</div>
+      <div class="indicador-sub">${sub}</div></a>`;
   app.innerHTML = `<div class="pagina">
-    <div class="cabecalho"><div><h1>Painel</h1><div class="sub">Análise de matrículas para atualização do cadastro imobiliário</div></div>
-      <div class="acoes"><a class="btn primario" href="#/nova">Nova análise</a></div></div>
-    ${!STATUS?.ocr_disponivel ? `<div class="aviso alerta" style="margin-bottom:16px"><b>OCR indisponível.</b> ${esc(STATUS?.ocr_motivo || "Tesseract não instalado no servidor.")} Matrículas digitalizadas (imagem) não poderão ser lidas; PDFs com texto funcionam normalmente. Veja o LEIA-ME.</div>` : ""}
-    <div class="indicadores">
-      <a class="indicador" href="#/historico"><div class="valor">${e.total}</div><div class="rot">Matrículas analisadas</div></a>
-      <a class="indicador" href="#/historico"><div class="valor">${e.aguardando_conferencia}</div><div class="rot">Aguardando conferência</div></a>
-      <a class="indicador ${e.com_pendencia_critica ? "critico" : ""}" href="#/historico"><div class="valor">${e.com_pendencia_critica}</div><div class="rot">Com pendência crítica</div></a>
-      <a class="indicador" href="#/historico"><div class="valor">${e.conferidas}</div><div class="rot">Conferidas</div></a>
-    </div>
-    ${e.em_processamento ? `<div class="aviso info" style="margin-bottom:16px">${e.em_processamento} documento(s) em processamento.</div>` : ""}
-    <section class="painel"><header><h2>Análises recentes</h2><a href="#/historico" class="peq">Ver histórico completo</a></header>
+    <section class="boas-vindas" aria-label="Boas-vindas">
+      ${natalFaixa()}
+      <div class="boas-vindas-txt">
+        <span class="sobretitulo">Cadastro Imobiliário · Prefeitura de Porto Belo</span>
+        <h1>${saudacao()}${nome ? ", " + esc(nome) : ""}</h1>
+        <p>Análise de matrículas para atualização cadastral · ${esc(new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }))}</p>
+        ${natalMensagem()}
+      </div>
+      <div class="boas-vindas-acoes">
+        <a class="btn btn-claro forte" href="#/nova">${ic("upload")}Nova análise</a>
+        <a class="btn btn-claro" href="#/historico">${ic("historico")}Histórico</a>
+      </div>
+      <img class="boas-vindas-ondas" src="/static/marca/ondas.svg" alt="">
+    </section>
+    ${!STATUS?.ocr_disponivel ? `<div class="aviso alerta espaco">${ic("alerta")}<span><b>OCR indisponível.</b> ${esc(STATUS?.ocr_motivo || "Tesseract não instalado no servidor.")} Matrículas digitalizadas não poderão ser lidas; PDFs com texto funcionam normalmente. Veja o LEIA-ME.</span></div>` : ""}
+    <section class="indicadores" aria-label="Indicadores">
+      ${card("Matrículas analisadas", e.total, "doc", e.hoje ? `${e.hoje} hoje` : "Nenhuma hoje", "#/historico", "principal")}
+      ${card("Aguardando conferência", e.aguardando_conferencia, "pendente", "Conferência obrigatória antes do uso", "#/historico?conf=pendente", e.aguardando_conferencia ? "alerta" : "")}
+      ${card("Com pendência crítica", e.com_pendencia_critica, "alerta", "Ainda não conferidas", "#/historico?critica=1", e.com_pendencia_critica ? "critico" : "")}
+      ${card("Conferidas", e.conferidas, "ok", "Prontas para o cadastro", "#/historico?conf=conferido", "ok")}
+    </section>
+    ${e.em_processamento ? `<div class="aviso info espaco">${ic("info")}<span>${e.em_processamento} documento(s) em processamento. Esta página se atualiza sozinha.</span></div>` : ""}
+    <section class="painel"><header><h2>${ic("historico")}Análises recentes</h2><a href="#/historico" class="peq">Ver histórico completo</a></header>
       ${tabelaAnalises(d.recentes)}</section></div>`;
   ligarTabela();
   if (e.em_processamento) timers.push(setInterval(() => { if ((location.hash || "#/") === "#/") paginaDashboard(); }, 4000));
 }
-function tabelaAnalises(lista) {
-  if (!lista.length) return `<div class="vazio">Nenhuma matrícula analisada ainda. <a href="#/nova">Enviar a primeira</a>.</div>`;
-  return `<table class="lista"><thead><tr><th>#</th><th>Matrícula</th><th>Inscrição</th><th>Proprietários atuais</th><th>Situação</th><th>Pendências</th><th>Enviado</th></tr></thead><tbody>
-    ${lista.map(r => `<tr class="clicavel" data-id="${r.id}">
-      <td class="suave">${r.id}</td><td class="mono">${esc(r.matricula || "—")}</td><td class="mono">${esc(r.inscricao || "—")}</td>
+function tabelaAnalises(lista, filtrado = false) {
+  if (!lista.length) return filtrado
+    ? `<div class="vazio">${ic("busca")}<strong>Nenhuma análise encontrada</strong>Ajuste a busca ou os filtros.</div>`
+    : `<div class="vazio">${ic("doc")}<strong>Nenhuma matrícula analisada ainda</strong><a href="#/nova">Enviar a primeira</a></div>`;
+  return `<div class="tabela-wrap"><table class="lista"><thead><tr><th>Matrícula</th><th class="col-opc">Inscrição</th><th>Proprietários atuais</th><th>Situação</th><th class="col-opc">Pendências</th><th class="col-opc">Enviado</th></tr></thead><tbody>
+    ${lista.map(r => `<tr class="clicavel" data-id="${r.id}" tabindex="0" aria-label="Abrir análise ${r.id}${r.matricula ? ", matrícula " + esc(r.matricula) : ""}">
+      <td><span class="forte mono">${esc(r.matricula || "—")}</span><div class="suave peq">Análise nº ${r.id}</div></td>
+      <td class="mono col-opc">${esc(r.inscricao || "—")}</td>
       <td>${r.status === "concluida" ? esc(r.proprietarios || "—") : `<span class="suave peq">${esc(r.progresso || "")}</span>${r.erro ? `<div class="peq" style="color:var(--cor-erro)">${esc(r.erro)}</div>` : ""}`}<div class="suave peq">${esc(r.arquivo)}</div></td>
-      <td>${seloStatus(r)}</td><td>${seloPend(r)}</td><td class="suave peq">${dataHora(r.criado_em)}<br>${esc(r.criado_por || "")}</td></tr>`).join("")}
-    </tbody></table>`;
+      <td>${seloStatus(r)}</td><td class="col-opc">${seloPend(r)}</td><td class="suave peq col-opc">${dataHora(r.criado_em)}<br>${esc(r.criado_por || "")}</td></tr>`).join("")}
+    </tbody></table></div>`;
 }
-function ligarTabela() { $$("tr.clicavel").forEach(tr => (tr.onclick = () => (location.hash = `#/analise/${tr.dataset.id}`))); }
+function ligarTabela() {
+  $$("tr.clicavel").forEach(tr => {
+    tr.onclick = () => (location.hash = `#/analise/${tr.dataset.id}`);
+    tr.onkeydown = e => { if (e.key === "Enter") tr.onclick(); };
+  });
+}
 
 /* ------------------------------------------------------------ NOVA ANÁLISE */
 const ICO = {
@@ -214,12 +343,12 @@ async function paginaNova() {
     <div class="cabecalho"><div><h1>Nova análise</h1>
       <div class="sub">Envie a certidão de inteiro teor da matrícula em PDF. É possível enviar várias de uma vez.</div></div></div>
     <div class="form-grade">
-      <form class="form-card" id="form-nova" novalidate>
+      <form class="form-card" id="form-nova" novalidate>${natalFestao()}
         <section class="form-etapa">
           <header><span class="etapa-n">1</span><div><h2>Documentos</h2><p>Matrículas em PDF, com texto ou digitalizadas. Até ${MAX_MB} MB por arquivo.</p></div></header>
           <label class="soltar" id="soltar" tabindex="0">
             <input type="file" id="arquivos" accept="application/pdf,.pdf" multiple hidden>
-            <span class="soltar-ico">${ICO.enviar}</span>
+            <span class="soltar-ico">${ic("upload")}</span>
             <span class="soltar-titulo">Arraste os arquivos para esta área</span>
             <span class="soltar-sub">ou <span class="soltar-link">selecione no computador</span></span>
           </label>
@@ -255,7 +384,7 @@ async function paginaNova() {
         </footer>
       </form>
 
-      <aside class="form-lado">
+      <aside class="form-lado painel">
         <h3>Como funciona</h3>
         <ol class="passos">
           <li><b>Leitura</b><span>Cada página é lida; as digitalizadas passam por OCR.</span></li>
@@ -265,7 +394,7 @@ async function paginaNova() {
         <div class="lado-nota"><b>Privacidade</b><span>Os documentos ficam neste servidor. Nada é enviado para fora sem autorização expressa.</span></div>
       </aside>
     </div>
-    <section class="painel oculto" id="painel-envios" style="margin-top:20px"><header><h2>Em processamento</h2></header><div id="envios"></div></section>
+    <section class="painel oculto" id="painel-envios" style="margin-top:20px"><header><h2>${ic("historico")}Envios desta sessão</h2></header><div id="envios"></div></section>
   </div>`;
 
   const inp = $("#arquivos"), zona = $("#soltar");
@@ -273,8 +402,8 @@ async function paginaNova() {
   const resp = () => {
     const u = usuario();
     $("#responsavel").innerHTML = u
-      ? `<span class="avatar">${esc(u.trim().split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase())}</span><span><b>${esc(u)}</b><small>Servidor identificado neste computador</small></span><button type="button" class="btn" id="trocar-usuario">Alterar</button>`
-      : `<span class="avatar vazio-av">?</span><span><b>Não identificado</b><small>Será solicitado ao iniciar a análise.</small></span><button type="button" class="btn" id="trocar-usuario">Identificar-se</button>`;
+      ? `<span class="avatar">${esc(iniciais(u))}</span><span><b>${esc(u)}</b><small>Servidor identificado neste computador</small></span><button type="button" class="btn pequeno" id="trocar-usuario">Alterar</button>`
+      : `<span class="avatar vazio-av">?</span><span><b>Não identificado</b><small>Será solicitado ao iniciar a análise.</small></span><button type="button" class="btn pequeno" id="trocar-usuario">Identificar-se</button>`;
     $("#trocar-usuario").onclick = async () => { await exigirUsuario(true); mostrarUsuario(); resp(); };
   };
   resp();
@@ -283,7 +412,7 @@ async function paginaNova() {
       <span class="arq-ico">${ICO.pdf}</span>
       <span class="arq-nome" title="${esc(f.name)}">${esc(f.name)}</span>
       <span class="arq-tam">${tamanho(f.size)}</span>
-      <button type="button" class="btn-ico arq-remover" data-i="${i}" aria-label="Remover ${esc(f.name)}">${ICO.x}</button></li>`).join("");
+      <button type="button" class="btn-ico perigo arq-remover" data-i="${i}" title="Remover" aria-label="Remover ${esc(f.name)}">${ic("fechar")}</button></li>`).join("");
     $$(".arq-remover").forEach(b => (b.onclick = () => { arquivos.splice(+b.dataset.i, 1); atualizar(); }));
     const total = arquivos.reduce((s, f) => s + f.size, 0);
     $("#resumo-envio").textContent = arquivos.length ? `${arquivos.length} ${arquivos.length > 1 ? "arquivos" : "arquivo"} · ${tamanho(total)}` : "Nenhum arquivo selecionado";
@@ -334,16 +463,17 @@ function acompanhar(lista) {
   const ids = lista.filter(a => a.id).map(a => a.id);
   const render = async () => {
     const todos = await api("/api/analises?limite=300");
+    if (!$("#envios")) return;
     const mapa_ = Object.fromEntries(todos.map(r => [r.id, r]));
-    $("#envios").innerHTML = `<table class="lista"><tbody>${lista.map(a => {
+    $("#envios").innerHTML = `<div class="tabela-wrap"><table class="lista"><tbody>${lista.map(a => {
       if (!a.id) return `<tr><td>${esc(a.arquivo)}</td><td colspan="3"><span class="selo erro">${esc(a.erro)}</span></td></tr>`;
       const r = mapa_[a.id] || {};
       const fim = r.status === "concluida" || r.status === "erro";
       return `<tr><td>${esc(a.arquivo)}${a.ja_analisado ? `<div class="peq suave">Este mesmo arquivo já foi analisado em ${dataHora(a.ja_analisado.criado_em)} (#${a.ja_analisado.id}).</div>` : ""}</td>
         <td>${seloStatus(r)} ${fim ? "" : '<div class="barra" style="margin-top:6px"><i></i></div>'}</td>
         <td class="peq suave">${esc(r.progresso || "")}${r.erro ? `<div style="color:var(--cor-erro)">${esc(r.erro)}</div>` : ""}</td>
-        <td>${r.status === "concluida" ? `<a class="btn" href="#/analise/${a.id}">Abrir resultado</a>` : ""}</td></tr>`;
-    }).join("")}</tbody></table>`;
+        <td class="num">${r.status === "concluida" ? `<a class="btn pequeno" href="#/analise/${a.id}">Abrir resultado</a>` : ""}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
     if (ids.every(id => ["concluida", "erro"].includes(mapa_[id]?.status))) limparTimers();
   };
   render();
@@ -351,23 +481,40 @@ function acompanhar(lista) {
 }
 
 /* ------------------------------------------------------------ HISTÓRICO */
-async function paginaHistorico() {
-  app.innerHTML = `<div class="pagina"><div class="cabecalho"><div><h1>Histórico de matrículas analisadas</h1>
-      <div class="sub">Busque por número da matrícula, inscrição imobiliária, proprietário ou nome do arquivo.</div></div>
-      <div class="acoes"><a class="btn primario" href="#/nova">Nova análise</a></div></div>
-    <div class="filtros"><input type="search" id="busca" placeholder="Buscar…">
-      <select id="f-conf"><option value="">Todas</option><option value="pendente">Aguardando conferência</option><option value="conferido">Conferidas</option></select></div>
-    <section class="painel" id="lista"></section></div>`;
+async function paginaHistorico(qs) {
+  const q0 = new URLSearchParams(qs || "");
+  let filtro = q0.get("critica") ? "critica" : q0.get("conf") || "";
+  const chips = [["", "Todas"], ["pendente", "Aguardando conferência"], ["critica", "Com pendência crítica"], ["conferido", "Conferidas"]];
+  app.innerHTML = `<div class="pagina"><div class="cabecalho"><div><h1>Histórico</h1>
+      <div class="sub">Todas as matrículas analisadas. Busque por matrícula, inscrição, proprietário ou nome do arquivo.</div></div>
+      <div class="acoes"><a class="btn primario" href="#/nova">${ic("upload")}Nova análise</a></div></div>
+    <section class="painel">
+      <div class="filtros">
+        <label class="busca">${ic("busca")}<span class="sr-only">Buscar</span><input type="search" id="busca" placeholder="Buscar matrícula, inscrição, proprietário…" value="${esc(q0.get("busca") || "")}"></label>
+        <div class="chips" role="group" aria-label="Situação">${chips.map(([v, t]) => `<button type="button" class="chip" data-f="${v}" aria-pressed="${v === filtro}">${t}</button>`).join("")}</div>
+      </div>
+      <div class="resumo-filtro" id="resumo-filtro" aria-live="polite"></div>
+      <div id="lista"><div class="carregando">Carregando…</div></div></section></div>`;
   const carregar = async () => {
     const q = new URLSearchParams();
-    if ($("#busca").value.trim()) q.set("busca", $("#busca").value.trim());
-    if ($("#f-conf").value) q.set("conferencia", $("#f-conf").value);
-    $("#lista").innerHTML = tabelaAnalises(await api("/api/analises?" + q));
+    const b = $("#busca").value.trim();
+    if (b) q.set("busca", b);
+    if (filtro === "critica") q.set("critica", "true"); else if (filtro) q.set("conferencia", filtro);
+    const lista = await api("/api/analises?" + q);
+    if (!$("#lista")) return;
+    $("#lista").innerHTML = tabelaAnalises(lista, !!(b || filtro));
+    $("#resumo-filtro").innerHTML = `<strong>${lista.length}</strong> ${lista.length === 1 ? "análise" : "análises"}${filtro ? " · " + esc(chips.find(c => c[0] === filtro)[1].toLowerCase()) : ""}${b ? ` · busca “${esc(b)}”` : ""}`;
     ligarTabela();
   };
   let t;
   $("#busca").oninput = () => { clearTimeout(t); t = setTimeout(carregar, 250); };
-  $("#f-conf").onchange = carregar;
+  $$(".chip").forEach(c => (c.onclick = () => {
+    filtro = c.dataset.f;
+    $$(".chip").forEach(x => x.setAttribute("aria-pressed", String(x === c)));
+    // mantém o filtro na URL (voltar do resultado reabre a mesma lista) sem recarregar a página
+    history.replaceState(null, "", "#/historico" + (filtro === "critica" ? "?critica=1" : filtro ? "?conf=" + filtro : ""));
+    carregar();
+  }));
   await carregar();
 }
 
@@ -403,9 +550,10 @@ async function paginaResultado(id) {
   const r = await api(`/api/analises/${id}`);
   ATUAL = r;
   if (r.status !== "concluida") {
-    app.innerHTML = `<div class="pagina"><div class="cabecalho"><div><h1>${esc(r.arquivo)}</h1><div class="sub">Análise #${r.id}</div></div>
-      <div class="acoes">${r.status === "erro" ? `<button class="btn" id="reproc">Reprocessar</button>` : ""}</div></div>
-      <div class="aviso ${r.status === "erro" ? "erro" : "info"}">${r.status === "erro" ? "Falha no processamento: " + esc(r.erro) : esc(r.progresso || "Processando…") + ' <div class="barra" style="margin-top:8px"><i></i></div>'}</div></div>`;
+    app.innerHTML = `<div class="pagina"><a class="voltar" href="#/historico">${ic("voltar")}Histórico</a>
+      <div class="cabecalho"><div><h1>${esc(r.arquivo)}</h1><div class="sub">Análise nº ${r.id} · enviada em ${dataHora(r.criado_em)}</div></div>
+      <div class="acoes">${r.status === "erro" ? `<button class="btn" id="reproc">${ICO.refazer}Reprocessar</button>` : ""}</div></div>
+      <div class="aviso ${r.status === "erro" ? "erro" : "info"}">${ic(r.status === "erro" ? "alerta" : "info")}<span>${r.status === "erro" ? "Falha no processamento: " + esc(r.erro) : esc(r.progresso || "Processando…") + ' <div class="barra" style="margin-top:8px"><i></i></div>'}</span></div></div>`;
     if ($("#reproc")) $("#reproc").onclick = () => reprocessar(id);
     if (r.status !== "erro") timers.push(setInterval(async () => {
       const s = await api(`/api/analises/${id}`);
@@ -540,7 +688,7 @@ function secaoProprietarios(res) {
       ${p.onus.map(o => `<tr><td class="mono">${esc(o.ato)}</td><td>${esc(o.tipo)}</td><td>${esc(o.favorecido || "—")}</td>
         <td>${o.ativo ? '<span class="selo alerta">Ativo</span>' : `<span class="selo info">Cancelado (${esc(o.cancelado_por || "")})</span>`}</td></tr>`).join("")}</tbody></table>` : "";
   return `<section class="painel secao" id="s-prop"><header><h2>Proprietários atuais</h2>
-      <div class="acoes"><button class="btn" id="editar-props">Editar proprietários</button></div></header>
+      <div class="acoes"><button class="btn pequeno" id="editar-props">${ICO.editar}Editar proprietários</button></div></header>
     <div class="corpo" id="props-corpo">
       <p class="suave peq" style="margin-top:0">Determinados pela leitura cronológica da abertura, registros e averbações. Cônjuges, usufrutuários, credores e antigos titulares não são listados como proprietários.</p>
       ${cards || '<div class="aviso erro">Nenhum proprietário atual identificado automaticamente. Use “Editar proprietários”.</div>'}
@@ -568,17 +716,17 @@ function secaoEdif(res) {
 function secaoCoord(res, id) {
   const c = res.croqui, s = c.sistema;
   let corpo;
-  if (!c.possivel) corpo = `<div class="aviso info">Não foi possível gerar o croqui: ${esc(c.motivo)}</div>`;
+  if (!c.possivel) corpo = `<div class="aviso info">${ic("info")}<span>Não foi possível gerar o croqui: ${esc(c.motivo)}</span></div>`;
   else corpo = `<div class="campos">
       <div class="campo"><div class="rot">Origem da geometria</div><div class="val"><div class="conteudo">${esc({ coordenadas_utm: "Coordenadas UTM", coordenadas_geograficas: "Coordenadas geográficas", memorial_azimutes: "Memorial com azimutes/rumos e distâncias", medidas_retangulo: "Medidas lineares (retângulo confirmado pela área)" }[c.metodo] || c.metodo)}</div></div></div>
       <div class="campo"><div class="rot">Sistema de referência</div><div class="val"><div class="conteudo">${s.datum ? esc(s.datum_nome) : NL}${s.fuso ? ` · fuso ${s.fuso}S` : ""}${s.epsg ? ` · EPSG:${s.epsg}` : ""}${s.origem === "informado_pelo_usuario" ? ' <span class="selo editado">Informado pelo usuário</span>' : ""}</div><div class="ferramentas">${fonteBtn(s.fonte_datum)}</div></div></div>
       <div class="campo"><div class="rot">Área calculada × registrada</div><div class="val"><div class="conteudo">${num(c.area_calculada)} m² × ${c.area_registrada ? num(c.area_registrada) + " m²" : NL}${c.diferenca_area_pct !== null && c.diferenca_area_pct !== undefined ? ` <span class="selo ${Math.abs(c.diferenca_area_pct) > 5 ? "erro" : Math.abs(c.diferenca_area_pct) > 1 ? "alerta" : "ok"}">${c.diferenca_area_pct > 0 ? "+" : ""}${num(c.diferenca_area_pct)}%</span>` : ""}</div></div></div>
     </div>
-    <table class="lista" style="margin-top:10px"><thead><tr><th>Vértice</th><th class="num">E / x</th><th class="num">N / y</th><th class="num">Lado (m)</th><th>Azimute</th><th>Confrontante</th><th></th></tr></thead><tbody>
+    <div class="tabela-wrap"><table class="lista" style="margin-top:10px"><thead><tr><th>Vértice</th><th class="num">E / x</th><th class="num">N / y</th><th class="num">Lado (m)</th><th>Azimute</th><th>Confrontante</th><th></th></tr></thead><tbody>
       ${c.vertices.map((v, i) => { const l = c.lados[i]; return `<tr><td class="mono">${esc(v.id)}${v.rotulo_documento && v.rotulo_documento !== v.id ? ` <span class="suave">(${esc(v.rotulo_documento)})</span>` : ""}</td>
         <td class="num mono">${num(v.x, 3)}</td><td class="num mono">${num(v.y, 3)}</td><td class="num">${num(l.distancia)}</td><td class="mono">${esc(l.azimute_dms || l.descricao || "—")}</td>
-        <td>${l.confrontante ? esc(l.confrontante) : NL}</td><td>${fonteBtn(v.fonte)}</td></tr>`; }).join("")}</tbody></table>`;
-  return `<section class="painel secao" id="s-coord"><header><h2>Coordenadas e confrontantes</h2><a class="btn" href="#/croqui/${id}">Ver croqui e mapa</a></header><div class="corpo">${corpo}</div></section>`;
+        <td>${l.confrontante ? esc(l.confrontante) : NL}</td><td>${fonteBtn(v.fonte)}</td></tr>`; }).join("")}</tbody></table></div>`;
+  return `<section class="painel secao" id="s-coord"><header><h2>Coordenadas e confrontantes</h2><a class="btn pequeno" href="#/croqui/${id}">${ICO.mapa}Ver croqui e mapa</a></header><div class="corpo">${corpo}</div></section>`;
 }
 function secaoPend(res) {
   const ordem = { erro: 0, alerta: 1, info: 2 };
@@ -609,7 +757,7 @@ function irPagina(n, trecho, ato) {
   setTimeout(() => (f.src = `/api/analises/${id}/pdf#page=${n}&view=FitH`), 30);
   const t = $("#trecho");
   if (trecho) {
-    t.innerHTML = `<b>Origem: ${esc(ato ? ato + ", " : "")}página ${n}</b> — “${esc(trecho)}” <button class="btn-ico" data-fechar>Fechar</button>`;
+    t.innerHTML = `<span><b>Origem: ${esc(ato ? ato + ", " : "")}página ${n}</b> — “${esc(trecho)}”</span><button type="button" class="btn-ico" data-fechar title="Fechar" aria-label="Fechar trecho">${ic("fechar")}</button>`;
     t.classList.remove("oculto");
     $("[data-fechar]", t).onclick = () => t.classList.add("oculto");
   }
@@ -631,6 +779,8 @@ function ligarResultado(id, res) {
   const alturaTopo = () => $(".dados-topo", dados).offsetHeight;
   const irSecao = sel => {
     const alvo = $(sel);
+    // em telas estreitas quem rola é a página inteira, não o painel de dados
+    if (dados.scrollHeight <= dados.clientHeight) { alvo.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     const topo = alvo.getBoundingClientRect().top - dados.getBoundingClientRect().top + dados.scrollTop - alturaTopo() - 12;
     dados.scrollTo({ top: Math.max(0, topo), behavior: "smooth" });
   };
@@ -661,17 +811,20 @@ function ligarResultado(id, res) {
   $("#copiar-resumo").onclick = () => copiar(resumoTexto(res));
   $("#reproc").onclick = () => reprocessar(id);
   $("#excluir").onclick = async () => {
-    const ok = await dialogo({ titulo: "Excluir análise", corpo: "<p>A análise e o PDF enviado serão removidos do servidor. Esta ação não pode ser desfeita.</p>", ok: "Excluir" });
+    const ok = await dialogo({ titulo: "Excluir análise", corpo: "<p>A análise e o PDF enviado serão removidos do servidor. Esta ação não pode ser desfeita.</p>", ok: "Excluir", perigo: true });
     if (!ok) return;
-    await api(`/api/analises/${id}`, { method: "DELETE" });
+    try { await api(`/api/analises/${id}`, { method: "DELETE" }); }
+    catch (e) { toast(e.message, true); return; }
     localStorage.removeItem("analiseAtual");
     toast("Análise excluída"); location.hash = "#/historico";
   };
   if ($("#conferir")) $("#conferir").onclick = () => registrarConferencia(id, res);
   if ($("#reabrir")) $("#reabrir").onclick = async () => {
     if (!(await exigirUsuario())) return;
-    await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "pendente", observacao: "Reaberta para revisão" } });
-    navegar();
+    const ok = await dialogo({ titulo: "Reabrir conferência", corpo: "<p>A análise volta para <b>Aguardando conferência</b> e não deve ser usada no cadastro até nova conferência.</p>", ok: "Reabrir" });
+    if (!ok) return;
+    try { await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "pendente", observacao: "Reaberta para revisão" } }); toast("Conferência reaberta"); navegar(); }
+    catch (e) { toast(e.message, true); }
   };
   $("#editar-props").onclick = () => editarProprietarios(id, res);
 }
@@ -707,20 +860,20 @@ async function editarProprietarios(id, res) {
   const linhas = res.proprietarios.atuais.map(p => ({ ...p }));
   const regimes = ["", "Comunhão parcial de bens", "Comunhão universal de bens", "Separação total de bens", "Separação obrigatória de bens", "Participação final nos aquestos"];
   const render = () => {
-    corpo.innerHTML = `<div class="aviso alerta" style="margin-bottom:10px">Edite somente com base no documento. As alterações ficam registradas com seu nome e anulam conferência anterior.</div>
-      <table class="lista"><thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>%</th><th>Cônjuge</th><th>Regime</th><th>Ato</th><th>Data</th><th></th></tr></thead><tbody>
+    corpo.innerHTML = `<div class="aviso alerta" style="margin-bottom:12px">${ic("alerta")}<span>Edite somente com base no documento. As alterações ficam registradas com seu nome e anulam conferência anterior.</span></div>
+      <div class="tabela-wrap"><table class="lista tabela-edicao"><thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>%</th><th>Cônjuge</th><th>Regime</th><th>Ato</th><th>Data</th><th></th></tr></thead><tbody>
       ${linhas.map((p, i) => `<tr data-i="${i}">
-        <td><input data-k="nome" value="${esc(p.nome || "")}" style="width:100%"></td>
-        <td><input data-k="documento" value="${esc(p.documento || "")}" size="16"></td>
-        <td><input data-k="percentual" value="${p.percentual != null ? String(p.percentual).replace(".", ",") : ""}" size="6"></td>
-        <td><input data-k="conjuge" value="${esc(p.conjuge || "")}"></td>
-        <td><select data-k="regime">${regimes.map(r => `<option ${r === (p.regime || "") ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></td>
-        <td><input data-k="ato_aquisicao" value="${esc(p.ato_aquisicao || "")}" size="6"></td>
-        <td><input data-k="data_aquisicao" type="date" value="${esc((p.data_aquisicao || "").slice(0, 10))}"></td>
-        <td><button class="btn-ico" data-rem="${i}">Remover</button></td></tr>`).join("")}
-      </tbody></table>
-      <div class="acoes" style="margin-top:10px"><button class="btn" id="add">Adicionar proprietário</button><span id="soma-ed" class="suave"></span>
-        <span style="margin-left:auto"></span><button class="btn" id="cancel">Cancelar</button><button class="btn primario" id="salvar">Salvar proprietários</button></div>`;
+        <td style="min-width:200px"><input data-k="nome" value="${esc(p.nome || "")}" aria-label="Nome"></td>
+        <td style="min-width:150px"><input data-k="documento" value="${esc(p.documento || "")}" aria-label="CPF ou CNPJ"></td>
+        <td style="width:80px"><input data-k="percentual" inputmode="decimal" value="${p.percentual != null ? String(p.percentual).replace(".", ",") : ""}" aria-label="Percentual"></td>
+        <td style="min-width:150px"><input data-k="conjuge" value="${esc(p.conjuge || "")}" aria-label="Cônjuge"></td>
+        <td style="min-width:170px"><select data-k="regime" aria-label="Regime de bens">${regimes.map(r => `<option value="${esc(r)}" ${r === (p.regime || "") ? "selected" : ""}>${esc(r || "—")}</option>`).join("")}</select></td>
+        <td style="width:80px"><input data-k="ato_aquisicao" value="${esc(p.ato_aquisicao || "")}" aria-label="Ato de aquisição"></td>
+        <td style="width:150px"><input data-k="data_aquisicao" type="date" value="${esc((p.data_aquisicao || "").slice(0, 10))}" aria-label="Data de aquisição"></td>
+        <td style="width:40px"><button type="button" class="btn-ico perigo" data-rem="${i}" title="Remover" aria-label="Remover proprietário">${ICO.lixo}</button></td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="rodape-edicao"><button type="button" class="btn pequeno" id="add">${ic("mais")}Adicionar proprietário</button><span id="soma-ed" class="suave"></span>
+        <span class="espaco"></span><button type="button" class="btn" id="cancel">Cancelar</button><button type="button" class="btn primario" id="salvar">Salvar proprietários</button></div>`;
     const somar = () => {
       const v = linhas.map(p => p.percentual === "" || p.percentual == null ? null : Number(String(p.percentual).replace(",", ".")));
       $("#soma-ed").textContent = v.some(x => x === null || Number.isNaN(x)) ? "Soma: não verificável" : "Soma: " + pctFmt(v.reduce((a, b) => a + b, 0));
@@ -732,6 +885,7 @@ async function editarProprietarios(id, res) {
     $("#add").onclick = () => { linhas.push({ nome: "", obs: ["Incluído manualmente."] }); render(); };
     $("#cancel").onclick = () => navegar();
     $("#salvar").onclick = async () => {
+      if (linhas.some(p => !(p.nome || "").trim())) { toast("Preencha o nome de todos os proprietários ou remova a linha vazia.", true); return; }
       const envio = linhas.map(p => ({ ...p, percentual: p.percentual === "" || p.percentual == null ? null : String(p.percentual).replace(",", "."),
         regime: p.regime || null, data_aquisicao: p.data_aquisicao || null }));
       try { await api(`/api/analises/${id}/proprietarios`, { method: "PUT", json: { atuais: envio } }); toast("Proprietários atualizados"); navegar(); }
@@ -750,14 +904,15 @@ async function registrarConferencia(id, res) {
   const r = await dialogo({
     titulo: "Registrar conferência",
     corpo: `<p class="suave">Confirme que os dados foram conferidos com a matrícula original por <b>${esc(usuario())}</b>.</p>
-      ${nErro ? `<div class="aviso erro" style="margin:8px 0">Há ${nErro} pendência(s) crítica(s). Confira cada uma antes de prosseguir.</div>` : ""}
-      ${!somaOk ? `<div class="aviso alerta" style="margin:8px 0">A soma dos percentuais não é 100% ou não é verificável. Justifique na observação.</div>` : ""}
+      ${nErro ? `<div class="aviso erro">${ic("alerta")}<span>Há ${nErro} pendência(s) crítica(s). Confira cada uma antes de prosseguir.</span></div>` : ""}
+      ${!somaOk ? `<div class="aviso alerta">${ic("alerta")}<span>A soma dos percentuais não é 100% ou não é verificável. Justifique na observação.</span></div>` : ""}
       <label class="chk"><input type="checkbox" name="c1" required> Conferi os proprietários atuais, documentos e percentuais com os atos da matrícula.</label>
       <label class="chk"><input type="checkbox" name="c2" required> Conferi identificação, áreas, medidas e confrontantes.</label>
       <label class="chk"><input type="checkbox" name="c3" required> Analisei todas as pendências e observações listadas.</label>
-      <label class="rotulo-campo" for="dlg-obs">Observação${somaOk ? " <span class=\"suave\" style=\"font-weight:400\">(opcional)</span>" : " (obrigatória)"}</label><textarea id="dlg-obs" name="obs" rows="3" placeholder="Registre aqui o que foi ajustado ou a justificativa"></textarea>`,
+      <label class="rotulo-campo" for="dlg-obs">Observação ${somaOk ? '<span class="suave" style="font-weight:400">(opcional)</span>' : "(obrigatória)"}</label><textarea id="dlg-obs" name="obs" rows="3" placeholder="Registre aqui o que foi ajustado ou a justificativa"></textarea>`,
     ok: "Registrar conferência",
-    validar: d => (!somaOk && !d.obs.trim() ? "Informe a justificativa na observação." : null),
+    validar: d => (!(d.c1 && d.c2 && d.c3) ? "Marque as três confirmações para registrar a conferência."
+      : !somaOk && !d.obs.trim() ? "Informe a justificativa na observação." : null),
   });
   if (!r) return;
   try { await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "conferido", observacao: r.obs || null } }); toast("Conferência registrada"); navegar(); }
@@ -767,8 +922,8 @@ async function registrarConferencia(id, res) {
 async function reprocessar(id) {
   const ok = await dialogo({ titulo: "Reprocessar documento", corpo: "<p>O PDF será lido novamente. Edições manuais e a conferência desta análise serão substituídas pela nova leitura (o histórico é mantido).</p>", ok: "Reprocessar" });
   if (!ok) return;
-  await api(`/api/analises/${id}/reprocessar`, { method: "POST" });
-  navegar();
+  try { await api(`/api/analises/${id}/reprocessar`, { method: "POST" }); navegar(); }
+  catch (e) { toast(e.message, true); }
 }
 
 function resumoTexto(res) {
@@ -797,7 +952,7 @@ function croquiSVG(cr, mat) {
   const tp = pts.map(T);
   const gx = tp.reduce((a, p) => a + p[0], 0) / tp.length, gy = tp.reduce((a, p) => a + p[1], 0) / tp.length;
   const f = n => Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="croqui-svg" font-family="IBM Plex Sans, Segoe UI, Arial, sans-serif">
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="croqui-svg" font-family="Inter, Segoe UI, Arial, sans-serif">
     <rect width="${W}" height="${H}" fill="#fff"/>
     <defs><pattern id="grade" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#f0ede6" stroke-width="1"/></pattern></defs>
     <rect width="${W}" height="${H - 40}" fill="url(#grade)"/>
@@ -868,13 +1023,13 @@ async function paginaCroqui(id) {
   const sel = (v, atual) => `<option value="${v[0]}" ${v[0] === atual ? "selected" : ""}>${v[1]}</option>`;
   const datums = [["", "— não identificado —"], ["SIRGAS2000", "SIRGAS 2000"], ["SAD69", "SAD 69"], ["WGS84", "WGS 84"], ["CORREGO_ALEGRE", "Córrego Alegre"]];
   app.innerHTML = `<div class="pagina">
-    <div class="cabecalho"><div><h1>Croqui e mapa — Matrícula ${esc(mat || "não identificada")}</h1>
-      <div class="sub"><a href="#/analise/${id}">Voltar ao resultado</a></div></div>
-      <div class="acoes">${cr.possivel ? `
-        <a class="btn" href="/api/analises/${id}/croqui.pdf">PDF</a><button class="btn" id="png">PNG</button><button class="btn" id="svg">SVG</button>
-        <a class="btn ${cr.georreferenciado ? "" : "oculto"}" href="/api/analises/${id}/croqui.kml">KML</a>
-        <a class="btn ${cr.georreferenciado ? "" : "oculto"}" href="/api/analises/${id}/croqui.geojson">GeoJSON</a>` : ""}</div></div>
-    ${!cr.possivel ? `<div class="aviso info" style="margin-bottom:16px"><b>Não foi possível gerar o croqui.</b> ${esc(cr.motivo || "")}<br><span class="peq">O sistema não completa coordenadas, medidas ou ângulos ausentes. Se a matrícula tiver medidas que não foram lidas corretamente, corrija-as na aba Terreno do resultado.</span></div>` : ""}
+    <a class="voltar" href="#/analise/${id}">${ic("voltar")}Resultado da análise nº ${id}</a>
+    <div class="cabecalho"><div><h1>Croqui e mapa</h1>
+      <div class="sub">Matrícula ${esc(mat || "não identificada")}${res.imovel.identificacao.endereco.valor ? " · " + esc(res.imovel.identificacao.endereco.valor) : ""}</div></div>
+      <div class="acoes">${cr.possivel ? `<span class="suave peq">Exportar</span><div class="grupo-exportar">
+        <a class="btn" href="/api/analises/${id}/croqui.pdf">${ic("baixar")}PDF</a><button class="btn" id="png">PNG</button><button class="btn" id="svg">SVG</button>
+        ${cr.georreferenciado ? `<a class="btn" href="/api/analises/${id}/croqui.kml">KML</a><a class="btn" href="/api/analises/${id}/croqui.geojson">GeoJSON</a>` : ""}</div>` : ""}</div></div>
+    ${!cr.possivel ? `<div class="aviso info espaco">${ic("info")}<span><b>Não foi possível gerar o croqui.</b> ${esc(cr.motivo || "")}<br><span class="peq">O sistema não completa coordenadas, medidas ou ângulos ausentes. Se a matrícula tiver medidas que não foram lidas corretamente, corrija-as na aba Terreno do resultado.</span></span></div>` : ""}
     ${cr.possivel ? `<div class="croqui-layout">
       <section class="painel"><div class="metricas">
           <div><div class="v">${num(cr.area_calculada)} m²</div><div class="r">Área calculada</div></div>
@@ -883,12 +1038,12 @@ async function paginaCroqui(id) {
           <div><div class="v">${num(cr.perimetro)} m</div><div class="r">Perímetro${cr.fechamento ? ` · fechamento ${num(cr.fechamento.erro_linear, 3)} m (${esc(cr.fechamento.precisao)})` : ""}</div></div></div>
         <div id="svg-area">${croquiSVG(cr, mat)}</div>
         <div class="legenda-croqui">Representação para conferência cadastral, gerada a partir das informações da matrícula. Não substitui levantamento topográfico oficial.</div></section>
-      <section class="painel"><header><h2>Localização</h2>
+      <section class="painel"><header><h2>${ic("pin")}Localização</h2>
           <span class="peq suave">${cr.georreferenciado ? `${esc(s.datum_nome)} · fuso ${s.fuso}S · EPSG:${s.epsg}${s.precisao_datum ? " · conversão " + esc(s.precisao_datum) : ""}` : "Imóvel não posicionado"}</span></header>
         ${cr.georreferenciado && STATUS?.mapa?.habilitado ? '<div id="mapa"></div>' : `<div class="corpo"><div class="aviso ${cr.metodo === "medidas_retangulo" || (cr.metodo === "memorial_azimutes" && !cr.vertices.some(v => v.lat)) ? "info" : "alerta"}">
           ${cr.metodo === "medidas_retangulo" || cr.metodo === "memorial_azimutes" && !cr.coordenadas_encontradas ? "A matrícula não traz coordenadas: o imóvel não pode ser posicionado no mapa sem levantamento." : !STATUS?.mapa?.habilitado ? "Mapa desabilitado na configuração do servidor." : "Há coordenadas, mas o sistema de referência (datum/fuso) não foi identificado no documento. Informe-o abaixo, com base na matrícula ou no memorial, para posicionar o imóvel."}</div></div>`}
         <div class="corpo ${cr.coordenadas_encontradas ? "" : "oculto"}" style="border-top:1px solid var(--cor-linha)">
-          <h3>Sistema de referência</h3>
+          <h3 style="margin-top:4px">Sistema de referência</h3>
           <div class="form-linha">
             <label>Datum<select id="datum">${datums.map(d => sel(d, s.datum || "")).join("")}</select></label>
             <label>Fuso UTM (S)<input id="fuso" type="number" min="18" max="25" value="${s.fuso || ""}" placeholder="22" style="width:90px"></label>
@@ -935,5 +1090,6 @@ function montarMapa(cr) {
 
 /* ------------------------------------------------------------ início */
 mostrarUsuario();
+iniciarNatal();
 carregarStatus().then(navegar);
 setInterval(carregarStatus, 30000);

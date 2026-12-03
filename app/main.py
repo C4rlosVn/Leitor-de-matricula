@@ -115,8 +115,8 @@ async def nova_analise(arquivos: List[UploadFile] = File(...), usar_ia: bool = F
 
 @app.get("/api/analises")
 def listar(busca: Optional[str] = None, status: Optional[str] = None, conferencia: Optional[str] = None,
-           limite: int = 200, offset: int = 0):
-    return db.listar(busca, status, conferencia, min(limite, 1000), offset)
+           limite: int = 200, offset: int = 0, critica: bool = False):
+    return db.listar(busca, status, conferencia, min(max(limite, 1), 1000), max(offset, 0), critica)
 
 
 def _obter(aid, com_paginas=False):

@@ -102,15 +102,18 @@ Aplicada conforme o manual "Identidade Visual" do Governo de Porto Belo:
 | Sol | C0 M20 Y100 K0 | `#FFCB04` | item ativo do menu, foco, polígono sobre o satélite |
 | Cultura | C0 M80 Y90 K0 | `#F15A30` | faixa da marca; rótulos dos vértices (escurecido `#C8441C`) |
 | Natureza | C100 M0 Y70 K0 | `#00A77E` | faixa da marca; estado "conferido" (escurecido `#00785B`) |
-| Pesca | C70 M0 Y15 K0 | `#00AEEF` | faixa da marca no croqui |
+| Pesca | C70 M0 Y15 K0 | `#00BFD7` | faixa da marca no croqui |
 | Areia | C0 M5 Y15 K0 | `#FFF0D9` | marca e textos sobre o azul; fundo da página (diluído) |
 
-- Tokens em `web/app.css` (`--pb-*` e os papéis `--cor-*`) e em `app/exports.py` (`PB_*`, `COR_*`, função `_cabecalho`).
+- Tokens em `web/app.css` (`--pb-*`, `--mar-*` e os papéis `--primaria`, `--perigo` etc.) e em `app/exports.py` (`PB_*`, `COR_*`, função `_cabecalho`).
 - Artes em `web/marca/`: marca "Porto Belo" horizontal e empilhada (Areia e Mar, fundo transparente), selo
   "Governo de Porto Belo" (branco e Mar) e o ícone da aba. Foram recortadas do PDF do manual; se a Comunicação fornecer
   os arquivos vetoriais (SVG/PDF), basta substituir mantendo os nomes.
-- Fonte: **IBM Plex Sans** (família usada no manual, licença livre OFL). A interface usa a fonte se estiver instalada no
-  computador; caso contrário, cai para Segoe UI. Os PDFs usam Arial/DejaVu.
+- Interface no mesmo padrão do **Portal de Logradouros** (github.com/C4rlosVn/logradourospb): menu azul Mar com ondas,
+  cartões, botões, campos e diálogos com as mesmas medidas; ícones Lucide em `web/icones.svg`.
+- Fonte: **Inter** (licença OFL, arquivos em `web/fontes/`), a mesma do Portal de Logradouros. Os PDFs usam Arial/DejaVu.
+- **Clima de Natal**: de 1º de dezembro a 6 de janeiro aparecem luzes, neve, pinheiro e a contagem para o Natal, só com as
+  cores institucionais. Cada pessoa pode desligar pelo botão no menu lateral (fica salvo no navegador).
 - Cores de alerta e erro (âmbar e vermelho) não fazem parte da paleta e foram mantidas por serem sinalização de risco.
 
 ## Estrutura
