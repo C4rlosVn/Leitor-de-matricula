@@ -12,7 +12,10 @@ A proposta técnica e a estimativa de custos estão em [PROPOSTA_TECNICA.md](PRO
 2. Instale o **Tesseract OCR** com o idioma português (necessário para matrículas digitalizadas):
    - Instalador da UB Mannheim (github.com/UB-Mannheim/tesseract/wiki), marcando *Portuguese* em "Additional language data";
    - ou, como administrador: `winget install UB-Mannheim.TesseractOCR` e depois copie `por.traineddata`
-     (github.com/tesseract-ocr/tessdata_best) para `C:\Program Files\Tesseract-OCR\tessdata`.
+     (github.com/tesseract-ocr/tessdata_best) para `C:\Program Files\Tesseract-OCR\tessdata`;
+   - sem acesso de administrador para copiar o idioma: coloque `por.traineddata` em `ocr\tessdata\` dentro da pasta do
+     sistema (ou aponte outra pasta em `OCR_TESSDATA` no `config.env`).
+   - O Painel indica se o OCR está pronto e, se não estiver, o motivo (programa ausente ou idioma faltando).
 3. Copie esta pasta para o servidor (ex.: `D:\sistemas\matriculas`).
 4. Copie `config.env.exemplo` para `config.env` e ajuste (para acesso pela rede: `HOST=0.0.0.0`).
 5. Execute `iniciar.bat`. Na primeira vez ele cria o ambiente e instala as dependências.
@@ -55,6 +58,19 @@ Crie uma unidade systemd para iniciar automaticamente. Publique atrás de um pro
 - **Validações**: soma de percentuais, CPF/CNPJ com dígito verificador, fechamento do polígono, autointerseção,
   diferença entre área calculada e registrada (alerta acima de 1%, crítica acima de 5%), vértices fora do município.
 
+## Matrículas digitalizadas (OCR)
+
+- PDFs do **RI Digital** e similares trazem a folha escaneada com uma linha de texto sobreposta ("Visualização
+  disponibilizada pelo RI Digital…"). Essa marca é descartada e a página vai para o OCR.
+- Antes do OCR a imagem é binarizada (`OCR_LIMIAR=150`), o que remove fundo amarelado e manchas de carimbo; em teste
+  com matrícula real datilografada, dobrou a leitura correta dos rótulos dos atos.
+- O interpretador tolera defeitos típicos de OCR: rótulos truncados ("MOUIRENTE", "RANSMITENTSZS"), cabeçalho de ato sem o
+  "R" (reconstruído pela numeração e sinalizado), "s/m" (sua mulher), CPF com um caractere trocado (aceito só se uma única
+  correção passar no dígito verificador), nomes com pequenas diferenças entre atos e anuentes citados no texto.
+- O número da matrícula lido na abertura é conferido com o CNM e com o sufixo dos atos; se divergir, o do CNM é adotado e o
+  campo fica marcado como duvidoso.
+- Tudo que foi reconstruído aparece como alerta para a conferência humana.
+
 ## IA opcional (segunda leitura)
 
 Desativada por padrão. Com `IA_PROVEDOR=ollama` (local) ou `anthropic` (externo, com `PERMITIR_ENVIO_EXTERNO=1`, chave
@@ -73,7 +89,7 @@ API documentada em `http://<servidor>:8040/docs`. Para os sistemas de logradouro
 
 ```
 python -m tests.gerar_matriculas_teste       # gera PDFs fictícios em tests/fixtures
-python -m unittest discover -s tests -t .    # 16 testes do motor de interpretação
+python -m unittest discover -s tests -t .    # 22 testes do motor de interpretação
 ```
 
 ## Identidade visual

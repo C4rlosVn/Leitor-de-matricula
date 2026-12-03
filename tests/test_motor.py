@@ -164,5 +164,71 @@ class TestSemDados(unittest.TestCase):
         self.assertTrue(niveis)
 
 
+class TestLeituraOCR(unittest.TestCase):
+    """Matrícula FICTÍCIA datilografada com os defeitos típicos de OCR observados em matrículas digitalizadas reais:
+    rótulos truncados, cabeçalho sem o "R", "s/m", CPF com caractere trocado, anuente citado, fração em "Refere-se a"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cpf_ocr = CPF[17][:5] + ")" + CPF[17][6:]  # um dígito lido como ")"
+        cls.cpf_ocr = CPF[17]
+        cls.r = analisar(
+            "MATRÍCULA Nº 4.321.\nIMÓVEL: LOTE 05, com área de 300,00m2.\n"
+            f"Proprietário: JOSE ANTUNES ROCHA, brasileiro, CPF-{CPF[10]}.\n"
+            "R-1-4321, 10.01.2001.- COMPRA E VENDA: Escritura Pública.\n"
+            "RANSMÁLENTES : Jose Antunes Rocha e sua mulher Maria Rocha.-\n"
+            f"MOUIRENTE: CARLOS ALBERTO VIEIRA, brasileiro, CPF-{CPF[11]}.-\n"
+            "R-2-4321, 10.01.2002.- COMPRA E VENDA: Escritura Pública.\n"
+            "TRANSMITENTES: Carlos Alberto Vieira e s/m Rita Vieira.-\n"
+            f"ADQUIRENTE: PEDRO PAULO LIMA, brasileiro, CPF-{CPF[12]}.-\nOBS.: Refere-se a 50% do imóvel.-\n"
+            "-3-4321, 10.01.2003.- COMPRA E VENDA: Escritura Pública.\n"
+            "RANSMITENTSZS: Carlos Alberto Vieira e s/m Rita Vieira.-\nWNUENTE: Pedro Paulo Lima.-\n"
+            f"ADQUIRENTE: LUCAS MARTINS SOUZA, brasileiro, residente e domiciliado na Rua A, CPF-{CPF[13]}.-\n"
+            "OBS.: Refere-se a 50% do imóvel.-\n"
+            "AV-4-4321, 10.01.2004.- CASAMENTO de Lucas Martins Souza.\n"
+            "R-5-4321, 10.01.2005.- COMPRA E VENDA. TRANSMITENTES: PEDRO |PAULO LIMA e sia esposa ANA LIMA. "
+            f"ADQUIRENTES: RAFAEL COSTA NUNES, inscrito no CPF/MF sob o nº {cpf_ocr}, "
+            f"e sua esposa BIANCA NUNES, inscrita no CPF/MF sob o nº {CPF[18]}, residentes na Rua B. "
+            "OBJETO: A fração ideal de 50% do imóvel.\n")
+
+    def test_cadeia(self):
+        p = props(self.r)
+        self.assertEqual(set(p), {"LUCAS MARTINS SOUZA", "RAFAEL COSTA NUNES"})
+        self.assertEqual(p["LUCAS MARTINS SOUZA"]["percentual"], 50.0)
+        self.assertEqual(p["RAFAEL COSTA NUNES"]["percentual"], 50.0)
+        self.assertEqual(self.r["proprietarios"]["soma_percentual"], 100.0)
+
+    def test_cpf_corrigido_e_conjuge(self):
+        p = props(self.r)["RAFAEL COSTA NUNES"]
+        self.assertEqual(p["documento"], self.cpf_ocr)
+        self.assertEqual(p["conjuge"], "BIANCA NUNES")
+
+    def test_cabecalho_reconstruido(self):
+        a = next(a for a in self.r["atos"] if a["id"] == "R-3")
+        self.assertTrue(a["cabecalho_reconstruido"])
+        self.assertTrue(any("R-3: cabeçalho" in x["mensagem"] for x in self.r["pendencias"]))
+
+    def test_sem_erro_critico(self):
+        self.assertFalse([x for x in self.r["pendencias"] if x["nivel"] == "erro"], self.r["pendencias"])
+
+
+class TestNumeroPeloCNM(unittest.TestCase):
+    def test_numero_divergente_usa_cnm(self):
+        r = analisar("CNM: 999999.2.0000731-55\nMATRÍCULA Nº 90731.\nIMÓVEL: LOTE 1.\n"
+                     f"PROPRIETÁRIO: FULANO DE TAL, CPF {CPF[13]}.\n"
+                     "AV-1-731, em 01/01/2001. CONSTRUÇÃO de casa.\nAV-2-00731, em 01/01/2002. CONSTRUÇÃO de garagem.\n")
+        c = r["imovel"]["identificacao"]["matricula"]
+        self.assertEqual(c["valor"], "731")
+        self.assertEqual(c["status"], "duvidoso")
+
+
+class TestMarcaVisualizacao(unittest.TestCase):
+    def test_remove_marca_ri_digital(self):
+        from app.pdfread import remover_marcas
+        t = remover_marcas("Visualização disponibilizada pelo RI Digital (ridigital.org.br)-Visualizado em:03/12/2026 08:57:47\n"
+                           "MATRÍCULA Nº 1")
+        self.assertEqual(t.strip(), "MATRÍCULA Nº 1")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

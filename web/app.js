@@ -143,7 +143,7 @@ async function carregarStatus() {
     STATUS = await api("/api/status");
     const ia = STATUS.ia;
     $("#status-servidor").innerHTML = `
-      <span><i class="pt ${STATUS.ocr_disponivel ? "" : "off"}"></i>OCR ${STATUS.ocr_disponivel ? "disponível" : "não instalado"}</span>
+      <span><i class="pt ${STATUS.ocr_disponivel ? "" : "off"}"></i>OCR ${STATUS.ocr_disponivel ? "disponível" : "indisponível"}</span>
       <span><i class="pt ${ia.habilitado ? "" : "off"}"></i>IA: ${ia.provedor === "nenhum" ? "desativada" : esc(ia.provedor) + (ia.habilitado ? "" : " (indisponível)")}</span>
       <span class="suave">v${esc(STATUS.versao)}</span>`;
   } catch (e) { $("#status-servidor").textContent = "Servidor indisponível"; }
@@ -156,7 +156,7 @@ async function paginaDashboard() {
   app.innerHTML = `<div class="pagina">
     <div class="cabecalho"><div><h1>Painel</h1><div class="sub">Análise de matrículas para atualização do cadastro imobiliário</div></div>
       <div class="acoes"><a class="btn primario" href="#/nova">Nova análise</a></div></div>
-    ${!STATUS?.ocr_disponivel ? `<div class="aviso alerta" style="margin-bottom:16px"><b>OCR não instalado no servidor.</b> Matrículas digitalizadas (imagem) não poderão ser lidas; PDFs com texto funcionam normalmente. Veja o LEIA-ME para instalar o Tesseract.</div>` : ""}
+    ${!STATUS?.ocr_disponivel ? `<div class="aviso alerta" style="margin-bottom:16px"><b>OCR indisponível.</b> ${esc(STATUS?.ocr_motivo || "Tesseract não instalado no servidor.")} Matrículas digitalizadas (imagem) não poderão ser lidas; PDFs com texto funcionam normalmente. Veja o LEIA-ME.</div>` : ""}
     <div class="indicadores">
       <a class="indicador" href="#/historico"><div class="valor">${e.total}</div><div class="rot">Matrículas analisadas</div></a>
       <a class="indicador" href="#/historico"><div class="valor">${e.aguardando_conferencia}</div><div class="rot">Aguardando conferência</div></a>

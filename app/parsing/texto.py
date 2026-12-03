@@ -57,8 +57,23 @@ def fmt_num(v, casas=2):
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-RE_CPF = re.compile(r"(?<![\d./-])(\d{3}\.?\d{3}\.?\d{3}\s?-\s?\d{2})(?![\d/])")
-RE_CNPJ = re.compile(r"(?<![\d./-])(\d{2}\.?\d{3}\.?\d{3}\s?/\s?\d{4}\s?-\s?\d{2})(?!\d)")
+# Aceita "CPF-078.829.040-15" (hífen após a sigla), mas não um número colado a outro ("123-456.789.012-34")
+RE_CPF = re.compile(r"(?<![\d./])(?<!\d-)(\d{3}\.?\d{3}\.?\d{3}\s?-\s?\d{2})(?![\d/])")
+RE_CNPJ = re.compile(r"(?<![\d./])(?<!\d-)(\d{2}\.?\d{3}\.?\d{3}\s?/\s?\d{4}\s?-\s?\d{2})(?!\d)")
+# CPF com um caractere trocado pelo OCR ("221.95).689-49"): só é aceito se uma única correção for válida
+_D = r"[\dOILS|)\]}(\[]"
+RE_CPF_OCR = re.compile(r"(?<![\d./])(?<!\d-)(" + _D + r"{3}\." + _D + r"{3}\." + _D + r"{3}\s?-\s?" + _D + r"{2})(?![\d/])")
+
+
+def cpf_corrigido_ocr(trecho):
+    """Retorna o CPF corrigido quando exatamente um caractere não numérico admite uma única correção válida."""
+    bruto = re.sub(r"[.\s-]", "", trecho)
+    ruins = [i for i, c in enumerate(bruto) if not c.isdigit()]
+    if len(bruto) != 11 or len(ruins) != 1:
+        return None
+    i = ruins[0]
+    validos = [bruto[:i] + str(d) + bruto[i + 1:] for d in range(10) if cpf_valido(bruto[:i] + str(d) + bruto[i + 1:])]
+    return validos[0] if len(validos) == 1 else None
 
 
 def so_digitos(s):

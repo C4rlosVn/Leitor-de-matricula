@@ -8,7 +8,7 @@ from .texto import Documento, primeira_data
 RE_ATO = re.compile(
     r"(?m)^[ \t>\-–•*]*(?P<tipo>R|AV)\s*[.\-–]?\s*0*(?P<num>\d{1,3})"
     r"(?:\s*[\-–/.]\s*(?:M\s*[.\-–]?\s*)?(?P<mat>\d{1,3}(?:\.\d{3})+|\d{3,7}))?"
-    r"(?=\s*[\-–:.)]|\s+(?:EM|DATA|PROTOCOLO|PRENOTA|COMPRA|DOA|VENDA|CONSTRU|INSCRI|CANCEL|HIPOTEC|ALIENA|PENHORA|USUFRUTO|PARTILHA|TRANSMI)\b)"
+    r"(?=\s*[\-–:.),]|\s+(?:EM|DATA|PROTOCOLO|PRENOTA|COMPRA|DOA|VENDA|CONSTRU|INSCRI|CANCEL|HIPOTEC|ALIENA|PENHORA|USUFRUTO|PARTILHA|TRANSMI)\b)"
 )
 
 # Natureza do ato, por ordem de prioridade (verificada no cabeçalho do ato)
@@ -71,6 +71,46 @@ def classificar(fold_txt):
     return melhor[2] if melhor else "outro"
 
 
+class _Marca:
+    """Cabeçalho reconstruído com a mesma interface de re.Match usada em segmentar()."""
+
+    def __init__(self, ini, fim, num, mat):
+        self._ini, self._fim, self._g = ini, fim, {"tipo": None, "num": str(num), "mat": mat}
+
+    def start(self):
+        return self._ini
+
+    def end(self):
+        return self._fim
+
+    def group(self, k):
+        return self._g[k]
+
+
+def _cabecalhos_danificados(doc, marcas):
+    """Procura atos faltantes na numeração (ex.: R-6, [falta 7], AV-8) cujo cabeçalho perdeu o "R"/"AV" na leitura,
+    exigindo o número do ato seguido do número desta matrícula, entre o ato anterior e o seguinte."""
+    mats = [m.group("mat") for m in marcas if m.group("mat")]
+    if len(mats) < 2:
+        return []
+    mat = max(set(mats), key=mats.count).replace(".", "").lstrip("0")
+    if not mat:
+        return []
+    nums = sorted((int(m.group("num")), m.start()) for m in marcas)
+    existentes = {n for n, _ in nums}
+    novos = []
+    for (n1, p1), (n2, p2) in zip(nums, nums[1:]):
+        for falta in range(n1 + 1, n2):
+            if falta in existentes or p2 <= p1:
+                continue
+            rx = re.compile(r"(?m)^[ \t\W]{0,4}0*" + str(falta) + r"\s*[\-–/.]\s*0*" + mat + r"\b")
+            achou = rx.search(doc.fold, p1 + 1, p2)
+            if achou:
+                novos.append(_Marca(achou.start(), achou.end(), falta, mat))
+                existentes.add(falta)
+    return novos
+
+
 def segmentar(doc: Documento):
     """Retorna (abertura, atos) em ordem de lançamento. Cada item tem ini/fim em offsets do documento."""
     marcas = []
@@ -89,6 +129,9 @@ def segmentar(doc: Documento):
         vistos.add(chave)
         filtradas.append(m)
 
+    filtradas = filtradas + _cabecalhos_danificados(doc, filtradas)
+    filtradas.sort(key=lambda m: m.start())
+
     fim_abertura = filtradas[0].start() if filtradas else len(doc.texto)
     abertura = {"ini": 0, "fim": fim_abertura, "texto": doc.texto[:fim_abertura]}
 
@@ -96,11 +139,15 @@ def segmentar(doc: Documento):
     for i, m in enumerate(filtradas):
         ini = m.start()
         fim = filtradas[i + 1].start() if i + 1 < len(filtradas) else len(doc.texto)
+        reconstruido = m.group("tipo") is None
         tipo = "R" if m.group("tipo") == "R" else "AV"
         num = int(m.group("num"))
         f = doc.fold[ini:fim]
         data_iso, _ = primeira_data(f[:600])
         nat = classificar(f[m.end() - ini:])
+        if reconstruido:
+            # Prefixo ilegível: atos transmissivos são registros (R); os demais, averbações (AV)
+            tipo = "R" if nat in TRANSMISSIVAS else "AV"
         atos.append({
             "id": f"{tipo}-{num}",
             "tipo": tipo,
@@ -115,6 +162,7 @@ def segmentar(doc: Documento):
             "natureza": nat,
             "natureza_rotulo": ROTULO_NATUREZA.get(nat, nat),
             "texto": doc.texto[ini:fim].strip(),
+            "cabecalho_reconstruido": reconstruido,
         })
     # A ordem de lançamento na matrícula (posição no documento) é a ordem cronológica dos atos.
     return abertura, atos

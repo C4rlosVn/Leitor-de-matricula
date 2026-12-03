@@ -105,6 +105,8 @@ def endereco(doc, abertura, atos):
                      obs="Logradouro atualizado por averbação." + (f" Endereço original: {limpa(_orig(doc, m))}" if m else ""))
     if m:
         val = limpa(_orig(doc, m))
+        # corta a continuação da descrição de medidas ("... Servidão X e com igual metragem nos fundos")
+        val = re.split(r"(?i)\s+(?:e\s+)?com\s+igual\b|\s+e\s+com\s|\s+igual\s+m|\s+(?:nos|aos)\s+fundos\b|\s+medindo\b", val)[0].strip(" ,;-")
         if num and num not in val:
             val += f", nº {num}"
         return campo(val, fonte(doc, m.start(), m.end(), "Abertura", folga=30))
@@ -295,6 +297,24 @@ def medidas_confrontantes(doc, abertura):
     return res, trechos
 
 
+def _conferir_numero(c_mat, c_cnm, atos):
+    """Confere o número lido na abertura com o CNM (os 7 dígitos após o tipo de livro) e com o sufixo dos atos
+    ("R-9-561"). Se o número lido diverge e o CNM e os atos concordam entre si, adota o do CNM, como duvidoso."""
+    lido = re.sub(r"\D", "", str(c_mat.get("valor") or "")).lstrip("0")
+    m = re.search(r"\d{6}\.\d\.(\d{7})-\d{2}", c_cnm.get("valor") or "")
+    pelo_cnm = m.group(1).lstrip("0") if m else None
+    sufixos = [re.sub(r"\D", "", a.get("matricula_ref") or "").lstrip("0") for a in atos if a.get("matricula_ref")]
+    pelos_atos = max(set(sufixos), key=sufixos.count) if sufixos else None
+    if not pelo_cnm or pelo_cnm == lido:
+        return c_mat
+    if pelos_atos and pelos_atos != pelo_cnm:
+        return c_mat  # fontes discordam entre si: mantém a leitura e deixa para a conferência
+    valor = fmt_num(int(pelo_cnm), 0) if len(pelo_cnm) > 3 else pelo_cnm
+    obs = (f"Número lido na abertura ({c_mat.get('valor') or 'não localizado'}) diverge do CNM"
+           + (" e da numeração dos atos" if pelos_atos else "") + f"; adotado {valor}. Conferir no original.")
+    return campo(valor, c_cnm.get("fonte"), status="duvidoso", obs=obs)
+
+
 def extrair_imovel(doc: Documento, abertura, atos):
     lq = lote_quadra(doc, abertura)
     edifs = edificacoes(doc, abertura, atos)
@@ -305,10 +325,12 @@ def extrair_imovel(doc: Documento, abertura, atos):
     if m_desc:
         descricao = campo(limpa(doc.texto[m_desc.end(): min(abertura["fim"], m_desc.end() + 1500)]).split("PROPRIETARI")[0][:1500],
                           fonte(doc, m_desc.start(), m_desc.end() + 60, "Abertura"))
+    c_mat, c_cnm = numero_matricula(doc, abertura, atos), cnm(doc)
+    c_mat = _conferir_numero(c_mat, c_cnm, atos)
     return {
         "identificacao": {
-            "matricula": numero_matricula(doc, abertura, atos),
-            "cnm": cnm(doc),
+            "matricula": c_mat,
+            "cnm": c_cnm,
             "cartorio": cartorio(doc),
             "inscricao_imobiliaria": inscricao(doc, abertura, atos),
             "endereco": endereco(doc, abertura, atos),

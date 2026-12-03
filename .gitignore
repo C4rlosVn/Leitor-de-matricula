@@ -5,3 +5,4 @@ config.env
 tests/fixtures/*.pdf
 .claude/
 *.log
+ocr/tessdata/*.traineddata

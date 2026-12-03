@@ -38,6 +38,10 @@ def analisar_paginas(paginas, nome_arquivo=None, sistema_manual=None):
     if not atos:
         _pend(pend, "alerta", "Nenhum registro (R-n) ou averbação (AV-n) identificado. Verifique a qualidade da leitura.", origem="leitura")
     for a in atos:
+        if a.get("cabecalho_reconstruido"):
+            _pend(pend, "alerta", f"{a['id']}: cabeçalho do ato ilegível na leitura; identificado pela numeração entre os atos "
+                  f"vizinhos e classificado como {'registro' if a['tipo'] == 'R' else 'averbação'} pelo conteúdo. Conferir no original.",
+                  fonte(doc, a["ini"], a["ini"] + 200, a["id"]), origem="leitura")
         if a["natureza"] == "unificacao" and re.search(r"ENCERRA", fold(a["texto"])):
             _pend(pend, "erro", f"{a['id']}: a matrícula foi ENCERRADA (unificação/desmembramento/transporte). "
                   "Os dados podem não refletir a situação atual do imóvel.", fonte(doc, a["ini"], a["ini"] + 200, a["id"]))
@@ -75,7 +79,7 @@ def analisar_paginas(paginas, nome_arquivo=None, sistema_manual=None):
                          "caracteres": len(p.get("texto") or "")} for p in paginas],
             "ocr_disponivel": ocr_disponivel(),
         },
-        "atos": [{k: a[k] for k in ("id", "tipo", "numero", "data", "natureza", "natureza_rotulo", "pagina", "pagina_fim")}
+        "atos": [{k: a[k] for k in ("id", "tipo", "numero", "data", "natureza", "natureza_rotulo", "pagina", "pagina_fim", "cabecalho_reconstruido")}
                  | {"resumo": re.sub(r"\s+", " ", a["texto"])[:420]} for a in atos],
         "imovel": imovel,
         "proprietarios": props,

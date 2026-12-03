@@ -3,18 +3,18 @@ para determinar os proprietários atuais, com percentuais apenas quando fundamen
 import re
 
 from .atos import TRANSMISSIVAS
-from .texto import (RE_CNPJ, RE_CPF, Documento, cnpj_valido, cpf_valido, data_br, fmt_cnpj, fmt_cpf, fonte,
-                    limpa, norm_nome, so_digitos)
+from .texto import (RE_CNPJ, RE_CPF, RE_CPF_OCR, Documento, cnpj_valido, cpf_corrigido_ocr, cpf_valido, data_br,
+                    fmt_cnpj, fmt_cpf, fonte, limpa, norm_nome, so_digitos)
 
-PAPEL_ADQ = (r"(?:ADQUIRENTE|COMPRADOR|OUTORGAD[OA]S?(?:\s*\(?S?\)?)?\s+COMPRADOR|DONATARI[OA]|HERDEIR[OA]|MEEIR[OA]|"
+PAPEL_ADQ = (r"(?:ADQUIRENTE|[A-Z]{0,3}[QO]UIRENTE|COMPRADOR|OUTORGAD[OA]S?(?:\s*\(?S?\)?)?\s+COMPRADOR|DONATARI[OA]|HERDEIR[OA]|MEEIR[OA]|"
              r"ADJUDICATARI[OA]|ARREMATANTE|CESSIONARI[OA]|PERMUTANTE|NU-?\s?PROPRIETARI[OA]|USUCAPIENTE|"
              r"CREDOR[A]?\s+FIDUCIARI[OA]|BENEFICIARI[OA]|SUBSCRITOR|SOCIEDADE\s+ADQUIRENTE|PARTILHAD[OA]|QUINHOEIR[OA])")
-PAPEL_TRANS = (r"(?:TRANSMITENTE|VENDEDOR|OUTORGANTE(?:S)?(?:\s*\(?S?\)?)?(?:\s+VENDEDOR)?|DOADOR|ESPOLIO(?:\s+DE)?|DE\s+CUJUS|"
+PAPEL_TRANS = (r"(?:TRANSMITENTE|T?RANSM[A-Z]{1,4}ENTE|T?RANSMITENT|VENDEDOR|OUTORGANTE(?:S)?(?:\s*\(?S?\)?)?(?:\s+VENDEDOR)?|DOADOR|ESPOLIO(?:\s+DE)?|DE\s+CUJUS|"
                r"AUTOR[A]?\s+DA\s+HERANCA|FALECID[OA]|INVENTARIAD[OA]|EXECUTAD[OA]|DEVEDOR[A]?\s+FIDUCIANTE|FIDUCIANTE|"
                r"CEDENTE|SOCIO\s+SUBSCRITOR|CONFERENTE)")
 PAPEL_PROP = r"(?:PROPRIETARI[OA]|TITULAR|PROPRIEDADE\s+DE)"
 SUFIXO = r"\w*\s*(?:\(\s*[SA]\s*\)|\(\s*ES\s*\)|\(\s*AS\s*\))?\s*(?:[:\-–]|\s+(?=[A-Z]{2,}))"
-FIM_SECAO = (r"(?:\bTITULO\b|FORMA\s+DO\s+TITULO|\bVALOR\b|\bPRECO\b|\bCONDICOES\b|\bITBI\b|\bIMPOSTO\b|EMOLUMENTO|"
+FIM_SECAO = (r"(?:\bTITULO\b|\b\w?NUENTES?\b|\bINTERVENIENTES?\b|\bOBS\b|FORMA\s+DO\s+TITULO|\bVALOR\b|\bPRECO\b|\bCONDICOES\b|\bITBI\b|\bIMPOSTO\b|EMOLUMENTO|"
              r"\bDOCUMENTOS?\s+APRESENTADO|\bPROTOCOLO\b|\bOBJETO\b|\bOBSERVAC|\bSELO\b|\bCUSTAS\b|\bO\s+REFERIDO\s+E\s+VERDADE|"
              r"\bDOU\s+FE\b|\bESCREVENTE\b|\bOFICIAL\b|\bREGISTRADOR)")
 
@@ -27,8 +27,8 @@ REGIME_ROTULO = {
     "PARTICIPACAO FINAL NOS AQUESTOS": "Participação final nos aquestos",
 }
 RE_CONJ = re.compile(r"(?:CASAD[OA]\s+(?:COM|C/)|CONVIVENTE\s+(?:EM\s+UNIAO\s+ESTAVEL\s+)?COM|UNIAO\s+ESTAVEL\s+COM|"
-                     r"(?:E|COM)\s+(?:SUA|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA])|CONJUGE\s*[:\-]?)\s+(?:A\s+SRA\.?\s+|O\s+SR\.?\s+|SRA?\.?\s+)?")
-RE_INICIO_CONJ = re.compile(r"^\W*(?:E\s+)?(?:SUA|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA])\b|^\W*(?:CASAD[OA]\s+COM|CONJUGE\b)")
+                     r"(?:E|COM)\s+S/\s?M\b\.?|(?:E|COM)\s+(?:S[UI]A|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA])|CONJUGE\s*[:\-]?)\s+(?:A\s+SRA\.?\s+|O\s+SR\.?\s+|SRA?\.?\s+)?")
+RE_INICIO_CONJ = re.compile(r"^\W*(?:E\s+)?S/\s?M\b|^\W*(?:E\s+)?(?:S[UI]A|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA])\b|^\W*(?:CASAD[OA]\s+COM|CONJUGE\b)")
 RE_PCT = re.compile(r"(\d{1,3}(?:[.,]\d{1,6})?)\s*%")
 RE_FRAC = re.compile(r"(?<![\d/])(\d{1,2})\s*/\s*(\d{1,3})(?![\d/])")
 PALAVRAS_FRAC = [
@@ -39,7 +39,7 @@ QUALIF = re.compile(r",|\s(?:BRASILEIR|PORTUGUES|ARGENTIN|ITALIAN|ALEMA|SOLTEIR|
                     r"PORTADOR|INSCRIT|RESIDENTE|DOMICILIAD|NASCID|FILH[OA]\s+DE|PESSOA\s+JURIDICA|EMPRESARI|COMERCIANTE|"
                     r"APOSENTAD|DO\s+LAR|PROFESSOR|AGRICULTOR|ENGENHEIR|ADVOGAD|MEDIC|MOTORISTA|PEDREIR|AUTONOM|CPF|RG\b|CI\b|C\.I|CNPJ|SOCIEDADE|LTDA|S/A|S\.A|EIRELI|ME\b|EPP\b|NESTE\s+ATO)")
 PREFIXOS = re.compile(r"^(?:[\W\d]*(?:(?:E|OS?|AS?|SR\.?|SRA\.?|SENHOR[A]?|DR\.?|DRA\.?|A\s+EMPRESA|A\s+PESSOA\s+JURIDICA|POR\s+SEU\s+SOCIO|"
-                      r"(?:E\s+)?(?:SUA|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA]))(?=\W)|(?:"
+                      r"(?:E\s+)?(?:S/\s?M|(?:S[UI]A|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE|COMPANHEIR[OA])))(?=\W)|(?:"
                       + PAPEL_ADQ + "|" + PAPEL_TRANS + "|" + PAPEL_PROP + r")\w*)\s*(?:\(\s*[SA]\s*\)|\(\s*ES\s*\)|\(\s*AS\s*\))?\s*[:\-–]?\s*)+")
 
 
@@ -66,6 +66,9 @@ def _nome_do_segmento(orig, f):
     """Nome = texto inicial do segmento até a primeira qualificação."""
     m = PREFIXOS.match(f)
     ini = m.end() if m else 0
+    # Trecho de qualificação separado por engano ("residente e domiciliado na Rua ...") não é nome de pessoa
+    if re.match(r"\W*(?:DOMICILIAD|RESIDENTE|ESTABELECID|SEDIAD|NA\s|NO\s|EM\s|COM\s+SEDE|AMBOS\b|DO\s+LAR\b)", f[ini:]):
+        return None
     q = QUALIF.search(f, ini)
     fim = q.start() if q else min(len(f), ini + 80)
     # Pessoa jurídica: mantém sufixos societários no nome
@@ -74,6 +77,7 @@ def _nome_do_segmento(orig, f):
         fim = fim + pj.end()
     nome = limpa(orig[ini:fim])
     nome = re.sub(r"^\(?\s*\d+\s*[).\-]\s*", "", nome)  # "1) FULANO"
+    nome = re.sub(r"\s*[|“”\"]+\s*", " ", nome).strip(" .-")  # ruído de OCR ("FABIO |FELIPE")
     if len(re.findall(r"[A-Za-zÀ-ÿ]{2,}", nome)) < 2 or len(nome) > 110:
         return None
     return nome
@@ -107,6 +111,12 @@ def partes(doc: Documento, ini, fim, ato_id):
             if any(a[0] <= m.start() < a[1] for a in ancoras):
                 continue
             ancoras.append((m.start(), m.end(), tipo, m.group(1)))
+    for m in RE_CPF_OCR.finditer(f, ini, fim):
+        if any(a[0] <= m.start() < a[1] for a in ancoras):
+            continue
+        corrigido = cpf_corrigido_ocr(m.group(1))
+        if corrigido:
+            ancoras.append((m.start(), m.end(), "CPF_OCR", corrigido))
     ancoras.sort()
     pessoas = []
     cursor = ini
@@ -118,6 +128,8 @@ def partes(doc: Documento, ini, fim, ato_id):
         corte = re.search(r";|\s+E\s+(?=[A-Z]{2,}\s+[A-Z]{2,})|" + PAPEL_ADQ + "|" + PAPEL_TRANS, cauda_f)
         cauda_f = cauda_f[: corte.start()] if corte else cauda_f[:220]
         digitos = so_digitos(numero)
+        corrigido_ocr = tipo == "CPF_OCR"
+        tipo = "CPF" if corrigido_ocr else tipo
         valido = cpf_valido(digitos) if tipo == "CPF" else cnpj_valido(digitos)
         doc_fmt = fmt_cpf(digitos) if tipo == "CPF" else fmt_cnpj(digitos)
         eh_conjuge = bool(RE_INICIO_CONJ.search(seg_f[:60]))
@@ -139,6 +151,7 @@ def partes(doc: Documento, ini, fim, ato_id):
             "documento": doc_fmt,
             "tipo_documento": tipo,
             "documento_valido": valido,
+            "documento_corrigido_ocr": corrigido_ocr,
             "conjuge": _conjuge(seg_o + o[a_fim:a_fim + len(cauda_f)], seg_f + cauda_f),
             "conjuge_doc": None,
             "regime": _regime(seg_f + cauda_f),
@@ -153,7 +166,7 @@ def partes(doc: Documento, ini, fim, ato_id):
         cursor = a_fim + len(cauda_f)
     if not ancoras:
         # Sem CPF/CNPJ: separa nomes por ';' e por ' e ' / ' e sua esposa ' entre nomes em maiúsculas
-        rx = re.compile(r";|,?\s+E\s+(?:(?:SUA|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE)\s+)?(?=[A-Z]{2,}\s+[A-Z]{2,})")
+        rx = re.compile(r";|,?\s+E\s+(?:(?:S/\s?M\.?|(?:S[UI]A|SEU)\s+(?:ESPOSA|MULHER|MARIDO|ESPOSO|CONJUGE))\s+)?(?=[A-Z]{2,}\s+[A-Z]{2,})")
         cortes = sorted({ini, fim} | {m.start() for m in rx.finditer(f, ini, fim)})
         anterior = None
         for a, b in zip(cortes, cortes[1:]):
@@ -211,7 +224,21 @@ def _mesma_pessoa(a, b):
     if na == nb:
         return True
     ta, tb = set(na.split()), set(nb.split())
-    return len(ta & tb) / max(len(ta), len(tb)) >= 0.75 and na.split()[0] == nb.split()[0]
+    if len(ta & tb) / max(len(ta), len(tb)) >= 0.75 and na.split()[0] == nb.split()[0]:
+        return True
+    return nomes_semelhantes(na, nb)
+
+
+def nomes_semelhantes(na, nb, limite=0.85):
+    """Mesmo nome com pequenas diferenças de leitura (OCR: LINDOMAR KRAUS / LINDONAR KRAUZ, ABIO / FABIO FELIPE).
+    Exige ao menos dois nomes e o mesmo último sobrenome aproximado."""
+    from difflib import SequenceMatcher
+    pa, pb = na.split(), nb.split()
+    if len(pa) < 2 or len(pb) < 2:
+        return False
+    if SequenceMatcher(None, pa[-1], pb[-1]).ratio() < 0.75:
+        return False
+    return SequenceMatcher(None, na, nb).ratio() >= limite
 
 
 def _fracao_do_ato(doc, ato, secoes):
@@ -230,6 +257,12 @@ def _fracao_do_ato(doc, ato, secoes):
             v, _ = _pct_de_texto(m.group(1) if "%" in m.group(1) or "/" in m.group(1) else m.group(0))
             if v:
                 return v, fonte(doc, ini + m.start(), ini + m.end(), ato["id"], folga=30), "fracao"
+    # "OBS.: Refere-se a 50% do imóvel" (forma usual em matrículas antigas de SC)
+    m = re.search(r"REFER\w{0,2}\s*-\s*SE\s+(?:A\s+)?(?:FRACAO\s+(?:IDEAL\s+)?(?:DE\s+)?)?(\d{1,3}(?:[.,]\d+)?\s*%)", f[ini:fim])
+    if m and fora(ini + m.start()):
+        v, _ = _pct_de_texto(m.group(1))
+        if v:
+            return v, fonte(doc, ini + m.start(), ini + m.end(), ato["id"], folga=30), "fracao"
     m = re.search(r"\b(?:A\s+)?METADE\s+(?:IDEAL\s+)?D[OA]\s+IMOVEL", f[ini:fim])
     if m and fora(ini + m.start()):
         return 50.0, fonte(doc, ini + m.start(), ini + m.end(), ato["id"], folga=30), "fracao"
@@ -387,9 +420,12 @@ def analisar_proprietarios(doc: Documento, abertura, atos):
                     _alerta(alertas, "alerta", f"{ato['id']}: transmitente '{p.get('nome')}' não consta como titular antes deste ato "
                             "(pode ser espólio, cônjuge anuente ou falha de leitura).", p["fonte"], "proprietarios")
         if not trans and titulares:
-            # sem seção de transmitentes: procura nomes de titulares citados no ato
+            # sem seção de transmitentes: procura nomes de titulares citados no ato,
+            # exceto quando citados como anuentes/intervenientes (consentem, mas não transmitem)
+            citado = re.sub(r"\b\w?NUENTES?\b.*?(?:\.\s*-|\.\s|\n|$)|\bINTERVENIENTES?\b.*?(?:\.\s*-|\.\s|\n|$)", " ",
+                            doc.fold[ato["ini"]:ato["fim"]])
             for t in titulares:
-                if t["nome"] and norm_nome(t["nome"]) and norm_nome(t["nome"]) in norm_nome(doc.texto[ato["ini"]:ato["fim"]]):
+                if t["nome"] and norm_nome(t["nome"]) and norm_nome(t["nome"]) in norm_nome(citado):
                     tr_tit.append(t)
             if tr_tit:
                 _alerta(alertas, "alerta", f"{ato['id']}: transmitentes identificados pela citação do nome no texto (sem seção 'transmitente').", fnt_ato)

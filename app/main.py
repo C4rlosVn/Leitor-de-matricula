@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import analise, config, db, exports, llm
-from .pdfread import ocr_disponivel
+from .pdfread import ocr_situacao
 
 WEB = config.BASE_DIR / "web"
 app = FastAPI(title="Análise de Matrículas — Cadastro Imobiliário", version=config.VERSAO,
@@ -76,7 +76,7 @@ def index():
 def status():
     ia = llm.provedor_disponivel()
     return {
-        "versao": config.VERSAO, "municipio": config.MUNICIPIO, "ocr_disponivel": ocr_disponivel(), "ia": ia,
+        "versao": config.VERSAO, "municipio": config.MUNICIPIO, "ocr_disponivel": (ocr := ocr_situacao())["disponivel"], "ocr_motivo": ocr["motivo"], "ia": ia,
         "permitir_envio_externo": config.PERMITIR_ENVIO_EXTERNO,
         "mapa": {"habilitado": config.MAPA_HABILITADO, "satelite": config.MAPA_SATELITE_URL, "ruas": config.MAPA_RUAS_URL},
         "fila": fila.qsize(),

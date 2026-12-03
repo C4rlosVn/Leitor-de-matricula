@@ -36,8 +36,23 @@ PORT = int(_env("PORT", "8040"))
 # OCR
 OCR_DPI = int(_env("OCR_DPI", "300"))
 OCR_LANG = _env("OCR_IDIOMA", "por")
+# Limiar de binarização (0-255) aplicado antes do OCR; 0 desativa
+OCR_LIMIAR = int(_env("OCR_LIMIAR", "150"))
 # Página com menos caracteres úteis que isto na camada de texto é tratada como digitalizada
 MIN_TEXT_CHARS = int(_env("OCR_MIN_CARACTERES", "80"))
+# Página com imagem ocupando mais da metade da folha e menos caracteres que isto é tratada como digitalizada
+MIN_TEXT_CHARS_COM_IMAGEM = int(_env("OCR_MIN_CARACTERES_COM_IMAGEM", "400"))
+# Pasta com os arquivos de idioma (*.traineddata). Vazio: usa ocr/tessdata do sistema, se houver o idioma lá,
+# ou a pasta padrão do Tesseract. Permite instalar o português sem acesso de administrador.
+OCR_TESSDATA = _env("OCR_TESSDATA", "")
+
+
+def tessdata_dir():
+    idiomas = [x for x in OCR_LANG.split("+") if x]
+    for d in ([Path(OCR_TESSDATA)] if OCR_TESSDATA else []) + [BASE_DIR / "ocr" / "tessdata"]:
+        if d.is_dir() and all((d / f"{i}.traineddata").exists() for i in idiomas):
+            return str(d)
+    return None
 
 
 def find_tesseract():
