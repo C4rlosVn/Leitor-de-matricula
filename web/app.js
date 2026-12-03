@@ -75,11 +75,15 @@ function seloPend(r) {
 function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbrir, validar }) {
   return new Promise(resolve => {
     const d = $("#dlg");
-    d.innerHTML = `<form method="dialog"><div class="dlg-corpo"><h2 style="margin-bottom:10px">${esc(titulo)}</h2>${corpo}</div>
+    d.innerHTML = `<form method="dialog" novalidate>
+      <div class="dlg-cab"><h2>${esc(titulo)}</h2><button type="button" class="btn-ico dlg-fechar" data-x aria-label="Fechar">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+      <div class="dlg-corpo">${corpo}</div>
       <div class="dlg-acoes"><button class="btn" value="cancel" type="button" data-x>${esc(cancelar)}</button>
       <button class="btn primario" value="ok" type="submit">${esc(ok)}</button></div></form>`;
     const f = $("form", d);
-    $("[data-x]", d).onclick = () => { d.close(); resolve(null); };
+    $$("[data-x]", d).forEach(b => (b.onclick = () => { d.close(); resolve(null); }));
+    d.oncancel = () => resolve(null);
     f.onsubmit = e => {
       e.preventDefault();
       const dados = Object.fromEntries(new FormData(f).entries());
@@ -91,19 +95,22 @@ function dialogo({ titulo, corpo, ok = "Confirmar", cancelar = "Cancelar", aoAbr
     if (aoAbrir) aoAbrir(d);
   });
 }
-async function exigirUsuario() {
-  if (usuario()) return true;
+async function exigirUsuario(trocar = false) {
+  if (usuario() && !trocar) return true;
   const r = await dialogo({
     titulo: "Identificação do servidor",
-    corpo: `<p class="suave">Seu nome é registrado no histórico de alterações e conferências.</p>
-            <input type="text" name="nome" required autofocus placeholder="Nome completo ou matrícula funcional">`,
-    ok: "Salvar",
+    corpo: `<p class="suave">Seu nome fica registrado no histórico de cada análise, edição e conferência.</p>
+            <label class="rotulo-campo" for="dlg-nome">Nome do servidor</label>
+            <input type="text" id="dlg-nome" name="nome" autocomplete="name" autofocus placeholder="Ex.: Maria da Silva" value="${esc(usuario())}">
+            <span class="ajuda-campo">Use o nome completo ou a matrícula funcional. Fica salvo neste computador.</span>`,
+    ok: "Confirmar",
+    validar: d => (d.nome || "").trim().length < 3 ? "Informe o nome do servidor." : null,
   });
   if (r && r.nome.trim()) { localStorage.setItem("usuario", r.nome.trim()); mostrarUsuario(); return true; }
   return false;
 }
 function mostrarUsuario() { $("#btn-usuario").textContent = usuario() || "Identificar-se"; }
-$("#btn-usuario").onclick = async () => { localStorage.removeItem("usuario"); await exigirUsuario(); mostrarUsuario(); };
+$("#btn-usuario").onclick = async () => { await exigirUsuario(true); mostrarUsuario(); };
 
 /* ------------------------------------------------------------ roteamento */
 const rotas = [
@@ -181,49 +188,137 @@ function tabelaAnalises(lista) {
 function ligarTabela() { $$("tr.clicavel").forEach(tr => (tr.onclick = () => (location.hash = `#/analise/${tr.dataset.id}`))); }
 
 /* ------------------------------------------------------------ NOVA ANÁLISE */
+const ICO = {
+  pdf: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="12" y="17.5" text-anchor="middle" font-size="5.6" font-weight="700" fill="currentColor" font-family="Arial">PDF</text></svg>`,
+  enviar: `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  x: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  ok: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  aviso: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+};
+const MAX_MB = 60;
+function tamanho(b) { return b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1).replace(".", ",")} MB`; }
+
 async function paginaNova() {
   const ia = STATUS?.ia || { provedor: "nenhum", habilitado: false };
   const externo = ia.externo;
-  app.innerHTML = `<div class="pagina" style="max-width:900px">
-    <div class="cabecalho"><div><h1>Nova análise</h1><div class="sub">Envie uma ou várias matrículas em PDF (inteiro teor). Todas as páginas são lidas.</div></div></div>
-    <label class="soltar" id="soltar"><input type="file" id="arquivos" accept="application/pdf,.pdf" multiple hidden>
-      <strong>Arraste os PDFs aqui ou clique para selecionar</strong>
-      <span class="suave">PDF com texto é lido diretamente; páginas digitalizadas passam por OCR no próprio servidor.</span></label>
-    <div id="selecionados" class="peq suave" style="margin-top:8px"></div>
-    <div class="opcoes">
-      <label class="opcao ${ia.habilitado ? "" : "desab"}"><input type="checkbox" id="usar-ia" ${ia.habilitado ? "" : "disabled"}>
-        <span><b>Segunda leitura por IA</b> ${ia.provedor !== "nenhum" ? `<span class="suave">(${esc(ia.provedor)}${ia.modelo ? " · " + esc(ia.modelo) : ""}${externo ? " · serviço externo" : " · local"})</span>` : ""}<br>
-        <span class="suave peq">${ia.habilitado ? "A IA lê o documento de forma independente; os resultados são comparados com a leitura por regras e as divergências viram pendências. Valores sem trecho comprovável no documento são descartados." : "Não configurada no servidor. A análise usa somente as regras de interpretação (processamento 100% local)."}</span></span></label>
-      ${externo && ia.habilitado ? `<label class="opcao" id="op-externo"><input type="checkbox" id="autorizo">
-        <span><b>Autorizo o envio do texto extraído a serviço externo de IA</b><br><span class="suave peq">O PDF não é enviado; somente o texto, com CPF e CNPJ mascarados. Nomes e demais dados pessoais seguem no texto. Use apenas se houver base legal e contrato de tratamento de dados (LGPD).</span></span></label>` : ""}
+  const ocrOk = STATUS?.ocr_disponivel;
+  app.innerHTML = `<div class="pagina pagina-form">
+    <div class="cabecalho"><div><h1>Nova análise</h1>
+      <div class="sub">Envie a certidão de inteiro teor da matrícula em PDF. É possível enviar várias de uma vez.</div></div></div>
+    <div class="form-grade">
+      <form class="form-card" id="form-nova" novalidate>
+        <section class="form-etapa">
+          <header><span class="etapa-n">1</span><div><h2>Documentos</h2><p>Matrículas em PDF, com texto ou digitalizadas. Até ${MAX_MB} MB por arquivo.</p></div></header>
+          <label class="soltar" id="soltar" tabindex="0">
+            <input type="file" id="arquivos" accept="application/pdf,.pdf" multiple hidden>
+            <span class="soltar-ico">${ICO.enviar}</span>
+            <span class="soltar-titulo">Arraste os arquivos para esta área</span>
+            <span class="soltar-sub">ou <span class="soltar-link">selecione no computador</span></span>
+          </label>
+          <ul class="arquivos" id="lista-arquivos" aria-live="polite"></ul>
+          <div class="campo-erro" id="erro-arquivos" role="alert"></div>
+        </section>
+
+        <section class="form-etapa">
+          <header><span class="etapa-n">2</span><div><h2>Leitura</h2><p>Como o sistema vai ler os documentos.</p></div></header>
+          <div class="situacao ${ocrOk ? "ok" : "alerta"}">${ocrOk ? ICO.ok : ICO.aviso}
+            <span>${ocrOk ? "<b>OCR disponível.</b> Páginas digitalizadas são convertidas em texto neste servidor."
+                         : `<b>OCR indisponível.</b> ${esc(STATUS?.ocr_motivo || "")} Apenas PDFs com texto serão lidos.`}</span></div>
+          <label class="opcao-chk ${ia.habilitado ? "" : "desab"}">
+            <input type="checkbox" id="usar-ia" ${ia.habilitado ? "" : "disabled"}>
+            <span><b>Segunda leitura por IA</b>${ia.provedor !== "nenhum" ? ` <span class="etiqueta">${esc(ia.provedor)}${externo ? " · externo" : " · local"}</span>` : ` <span class="etiqueta">não configurada</span>`}
+              <small>${ia.habilitado ? "Lê o documento de forma independente e aponta divergências com a leitura por regras." : "A análise usa as regras de interpretação, com processamento 100% local."}</small></span>
+          </label>
+          ${externo && ia.habilitado ? `<label class="opcao-chk oculto" id="op-externo">
+            <input type="checkbox" id="autorizo">
+            <span><b>Autorizo o envio do texto a serviço externo de IA</b>
+              <small>Somente o texto, com CPF e CNPJ mascarados; o PDF não é enviado. Exige base legal e contrato de tratamento de dados (LGPD).</small></span>
+          </label>` : ""}
+        </section>
+
+        <section class="form-etapa">
+          <header><span class="etapa-n">3</span><div><h2>Responsável</h2><p>Registrado no histórico da análise.</p></div></header>
+          <div class="responsavel" id="responsavel"></div>
+        </section>
+
+        <footer class="form-rodape">
+          <span id="resumo-envio" class="suave">Nenhum arquivo selecionado</span>
+          <button class="btn primario grande" id="enviar" type="submit" disabled>Iniciar análise</button>
+        </footer>
+      </form>
+
+      <aside class="form-lado">
+        <h3>Como funciona</h3>
+        <ol class="passos">
+          <li><b>Leitura</b><span>Cada página é lida; as digitalizadas passam por OCR.</span></li>
+          <li><b>Interpretação</b><span>Abertura, registros e averbações são aplicados em ordem para chegar aos proprietários atuais.</span></li>
+          <li><b>Conferência</b><span>Um servidor confere os dados e as pendências antes do uso no cadastro.</span></li>
+        </ol>
+        <div class="lado-nota"><b>Privacidade</b><span>Os documentos ficam neste servidor. Nada é enviado para fora sem autorização expressa.</span></div>
+      </aside>
     </div>
-    <div class="acoes"><button class="btn primario" id="enviar" disabled>Analisar</button></div>
-    <section class="painel oculto" id="painel-envios" style="margin-top:18px"><header><h2>Envios</h2></header><div id="envios"></div></section>
+    <section class="painel oculto" id="painel-envios" style="margin-top:20px"><header><h2>Em processamento</h2></header><div id="envios"></div></section>
   </div>`;
+
   const inp = $("#arquivos"), zona = $("#soltar");
   let arquivos = [];
-  const atualizar = () => {
-    $("#selecionados").innerHTML = arquivos.length ? arquivos.map(f => `${esc(f.name)} <span>(${(f.size / 1048576).toFixed(1)} MB)</span>`).join(" · ") : "";
-    $("#enviar").disabled = !arquivos.length;
+  const resp = () => {
+    const u = usuario();
+    $("#responsavel").innerHTML = u
+      ? `<span class="avatar">${esc(u.trim().split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase())}</span><span><b>${esc(u)}</b><small>Servidor identificado neste computador</small></span><button type="button" class="btn" id="trocar-usuario">Alterar</button>`
+      : `<span class="avatar vazio-av">?</span><span><b>Não identificado</b><small>Será solicitado ao iniciar a análise.</small></span><button type="button" class="btn" id="trocar-usuario">Identificar-se</button>`;
+    $("#trocar-usuario").onclick = async () => { await exigirUsuario(true); mostrarUsuario(); resp(); };
   };
-  inp.onchange = () => { arquivos = [...inp.files]; atualizar(); };
+  resp();
+  const atualizar = () => {
+    $("#lista-arquivos").innerHTML = arquivos.map((f, i) => `<li>
+      <span class="arq-ico">${ICO.pdf}</span>
+      <span class="arq-nome" title="${esc(f.name)}">${esc(f.name)}</span>
+      <span class="arq-tam">${tamanho(f.size)}</span>
+      <button type="button" class="btn-ico arq-remover" data-i="${i}" aria-label="Remover ${esc(f.name)}">${ICO.x}</button></li>`).join("");
+    $$(".arq-remover").forEach(b => (b.onclick = () => { arquivos.splice(+b.dataset.i, 1); atualizar(); }));
+    const total = arquivos.reduce((s, f) => s + f.size, 0);
+    $("#resumo-envio").textContent = arquivos.length ? `${arquivos.length} ${arquivos.length > 1 ? "arquivos" : "arquivo"} · ${tamanho(total)}` : "Nenhum arquivo selecionado";
+    $("#enviar").disabled = !arquivos.length;
+    zona.classList.toggle("compacta", arquivos.length > 0);
+  };
+  const adicionar = lista => {
+    const erros = [];
+    for (const f of lista) {
+      if (!(/\.pdf$/i.test(f.name) || f.type === "application/pdf")) { erros.push(`${f.name}: não é PDF`); continue; }
+      if (f.size > MAX_MB * 1048576) { erros.push(`${f.name}: maior que ${MAX_MB} MB`); continue; }
+      if (arquivos.some(a => a.name === f.name && a.size === f.size)) continue;
+      arquivos.push(f);
+    }
+    $("#erro-arquivos").textContent = erros.length ? `Não incluídos: ${erros.join("; ")}.` : "";
+    atualizar();
+  };
+  inp.onchange = () => { adicionar([...inp.files]); inp.value = ""; };
+  zona.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
   ["dragenter", "dragover"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add("sobre"); }));
   ["dragleave", "drop"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove("sobre"); }));
-  zona.addEventListener("drop", e => { arquivos = [...e.dataTransfer.files].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf"); atualizar(); });
-  $("#enviar").onclick = async () => {
+  zona.addEventListener("drop", e => adicionar([...e.dataTransfer.files]));
+  const ia_ = $("#usar-ia"), ext = $("#op-externo");
+  if (ia_ && ext) ia_.onchange = () => ext.classList.toggle("oculto", !ia_.checked);
+
+  $("#form-nova").onsubmit = async e => {
+    e.preventDefault();
+    if (!arquivos.length) return;
+    if (ia_?.checked && ext && !$("#autorizo").checked) { toast("Marque a autorização de envio externo ou desmarque a segunda leitura por IA.", true); return; }
     if (!(await exigirUsuario())) return;
+    resp();
     const fd = new FormData();
     arquivos.forEach(f => fd.append("arquivos", f));
-    fd.append("usar_ia", $("#usar-ia")?.checked ? "true" : "false");
+    fd.append("usar_ia", ia_?.checked ? "true" : "false");
     fd.append("autorizar_envio_externo", $("#autorizo")?.checked ? "true" : "false");
-    $("#enviar").disabled = true;
-    $("#enviar").textContent = "Enviando…";
+    const b = $("#enviar");
+    b.disabled = true; b.textContent = "Enviando…";
     try {
       const r = await api("/api/analises", { method: "POST", body: fd });
-      arquivos = []; inp.value = ""; atualizar();
-      $("#enviar").textContent = "Analisar";
+      arquivos = []; atualizar();
+      b.textContent = "Iniciar análise";
       acompanhar(r.analises);
-    } catch (e) { toast(e.message, true); $("#enviar").disabled = false; $("#enviar").textContent = "Analisar"; }
+    } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = "Iniciar análise"; }
   };
 }
 function acompanhar(lista) {
@@ -568,7 +663,7 @@ async function registrarConferencia(id, res) {
       <label class="chk"><input type="checkbox" name="c1" required> Conferi os proprietários atuais, documentos e percentuais com os atos da matrícula.</label>
       <label class="chk"><input type="checkbox" name="c2" required> Conferi identificação, áreas, medidas e confrontantes.</label>
       <label class="chk"><input type="checkbox" name="c3" required> Analisei todas as pendências e observações listadas.</label>
-      <label class="peq suave">Observação${somaOk ? " (opcional)" : " (obrigatória)"}</label><textarea name="obs" rows="3"></textarea>`,
+      <label class="rotulo-campo" for="dlg-obs">Observação${somaOk ? " <span class=\"suave\" style=\"font-weight:400\">(opcional)</span>" : " (obrigatória)"}</label><textarea id="dlg-obs" name="obs" rows="3" placeholder="Registre aqui o que foi ajustado ou a justificativa"></textarea>`,
     ok: "Registrar conferência",
     validar: d => (!somaOk && !d.obs.trim() ? "Informe a justificativa na observação." : null),
   });
