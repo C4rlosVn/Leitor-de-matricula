@@ -407,6 +407,33 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primaria); width: 
 .faixa-conf svg { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; }
 .faixa-conf.pendente { background: var(--aviso-fundo); border-color: #e8b021; color: #5c4400; }
 .faixa-conf.ok { background: var(--ok-fundo); border-color: var(--ok); color: #0b4f3d; }
+/* barra fixa no pé dos dados enquanto o servidor confere com a matrícula aberta ao lado */
+.barra-conf { position: sticky; bottom: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 var(--recuo); padding: 12px 14px 12px 16px; background: var(--superficie); border: 1px solid var(--mar-100); border-bottom: 0; border-radius: var(--raio-lg) var(--raio-lg) 0 0; box-shadow: 0 -8px 24px rgba(0, 40, 80, .10); }
+.bc-ico { width: 36px; height: 36px; border-radius: var(--raio); background: var(--mar-50); color: var(--primaria); display: grid; place-items: center; flex: none; }
+.bc-ico .icone { width: 18px; height: 18px; }
+.bc-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.bc-texto { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.bc-texto span { color: var(--texto-3); font-size: var(--fs-xs); line-height: 1.45; }
+.conferindo .secoes { padding-bottom: 24px; }
+.bc-barra { height: 4px; border-radius: 2px; background: var(--mar-50); overflow: hidden; margin: 4px 0 2px; max-width: 360px; }
+.bc-barra i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 2px; transition: width 200ms var(--curva); }
+.bc-texto .icone { width: 12px; height: 12px; vertical-align: -1px; }
+.barra-conf .btn:disabled { opacity: .5; cursor: not-allowed; }
+/* marcação de cada item durante a conferência */
+.chk-item { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1.5px solid #b7c0ca; background: var(--superficie); color: transparent; display: inline-grid; place-items: center; cursor: pointer; transition: all var(--transicao); }
+.chk-item .icone { width: 13px; height: 13px; stroke-width: 3; }
+.chk-item:hover { border-color: var(--ok); color: var(--ok); }
+.chk-item[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.chk-item:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+.campo > .rot > .chk-item { margin-right: 2px; }
+.campo > .rot > .fonte { margin-left: auto; }
+.campo.item-ok > .rot > span { color: var(--ok); }
+.proprietario.item-ok { border-color: #9fd8c3; }
+.conferindo .pendencia { grid-template-columns: 22px 76px 1fr auto; }
+.pendencia.item-ok > :not(.chk-item) { opacity: .55; }
+.item-foco { outline: 2px solid var(--primaria); outline-offset: 4px; border-radius: var(--raio-sm); }
+.conf-resumo { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--raio-sm); background: var(--ok-fundo); color: #0b4f3d; font-size: var(--fs-sm); margin-bottom: 12px; }
+.conf-resumo .icone { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--ok); }
 .resumo-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .resumo-card { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-lg); box-shadow: var(--sombra); text-decoration: none; color: inherit; transition: box-shadow 200ms var(--curva), border-color 200ms var(--curva); }
 .resumo-card:hover { box-shadow: var(--sombra-elevada); border-color: var(--mar-100); }
@@ -424,7 +451,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primaria); width: 
 .campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; overflow: hidden; }
 .campo { min-width: 0; padding: 12px 0 13px; border-top: 1px solid var(--borda); margin-top: -1px; position: relative; }
 .campo.largo { grid-column: 1 / -1; }
-.campo > .rot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; color: var(--texto-3); font-size: var(--fs-xs); font-weight: 500; margin-bottom: 3px; }
+.campo > .rot { display: flex; align-items: center; gap: 8px; min-height: 22px; color: var(--texto-3); font-size: var(--fs-xs); font-weight: 500; margin-bottom: 3px; }
 .campo > .rot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .val { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
 .val .conteudo { min-width: 0; overflow-wrap: anywhere; font-weight: 550; line-height: 1.5; }
@@ -585,6 +612,10 @@ dialog textarea, dialog input[type=text] { width: 100%; }
   .boas-vindas:has(.natal-cena) { padding: 44px 20px 118px; min-height: 0; }
   .dados-topo { padding: 12px 16px 0; position: static; }
   .secoes { padding: 16px 16px 48px; }
+  .barra-conf { margin: 0; border-radius: 0; flex-wrap: wrap; border-left: 0; border-right: 0; }
+  .barra-conf .bc-texto { flex-basis: calc(100% - 50px); }
+  .bc-acoes { width: 100%; }
+  .bc-acoes .btn { flex: 1; padding-inline: 10px; }
   .campos { grid-template-columns: minmax(0, 1fr); }
   .proprietario dl { grid-template-columns: 1fr; }
   .metricas { grid-template-columns: repeat(2, 1fr); }
@@ -599,11 +630,14 @@ dialog textarea, dialog input[type=text] { width: 100%; }
   .form-etapa { padding: 18px 16px; }
   .form-rodape { padding: 14px 16px; flex-direction: column; align-items: stretch; }
   .pendencia { grid-template-columns: 1fr; gap: 4px; }
+  .conferindo .pendencia { grid-template-columns: 22px 1fr; column-gap: 10px; }
+  .conferindo .pendencia > :not(.chk-item) { grid-column: 2; }
+  .conferindo .pendencia > .chk-item { grid-row: 1; }
   .linha-tempo li { grid-template-columns: 56px 1fr; }
   .linha-tempo li > div { grid-column: 1 / -1; }
 }
 @media print {
-  .lateral, .topo-movel, .acoes, .ferramentas, .visualizador, .abas, .natal-luzes, .natal-neve, .natal-cena, .natal-msg, .natal-menu, .natal-festao { display: none !important; }
+  .lateral, .topo-movel, .acoes, .ferramentas, .visualizador, .barra-conf, .abas, .natal-luzes, .natal-neve, .natal-cena, .natal-msg, .natal-menu, .natal-festao { display: none !important; }
   body, .area-principal { display: block; height: auto; }
   .resultado { display: block; height: auto; }
   main, .dados { height: auto; overflow: visible; }

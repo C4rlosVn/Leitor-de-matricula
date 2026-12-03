@@ -216,6 +216,8 @@ def editar_proprietarios(aid: int, body: Proprietarios, x_usuario: Optional[str]
 class Conferencia(BaseModel):
     status: str
     observacao: Optional[str] = None
+    itens_conferidos: Optional[int] = None
+    itens_total: Optional[int] = None
 
 
 @app.post("/api/analises/{aid}/conferencia")
@@ -226,6 +228,8 @@ def conferir(aid: int, body: Conferencia, x_usuario: Optional[str] = Header(None
     r = _obter(aid)
     res = _resultado(r)
     if body.status == "conferido":
+        if body.itens_total is not None and (body.itens_conferidos or 0) < body.itens_total:
+            raise HTTPException(400, "Ainda há itens não conferidos. Marque todos antes de registrar a conferência.")
         soma = res["proprietarios"].get("soma_percentual")
         if soma is None or abs(soma - 100) > 0.01:
             if not (body.observacao or "").strip():
@@ -234,7 +238,10 @@ def conferir(aid: int, body: Conferencia, x_usuario: Optional[str] = Header(None
     else:
         res["conferencia"] = {"status": "pendente", "por": None, "em": None, "observacao": body.observacao}
     db.salvar_resultado(aid, res)
-    db.auditar(aid, usuario, "conferência" if body.status == "conferido" else "conferência reaberta", body.observacao)
+    detalhe = body.observacao
+    if body.status == "conferido" and body.itens_total is not None:
+        detalhe = {"itens": f"{body.itens_conferidos} de {body.itens_total}", "observacao": body.observacao}
+    db.auditar(aid, usuario, "conferência" if body.status == "conferido" else "conferência reaberta", detalhe)
     return res
 
 

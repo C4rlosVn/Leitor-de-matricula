@@ -362,6 +362,7 @@ TIPO_EDIFICACAO = {"construcao": "Construção", "ampliacao": "Ampliação", "de
 CHAVES_AUDITORIA = {
     "paginas": "páginas", "ocr": "com OCR", "ia": "IA", "arquivo": "arquivo", "bytes": "tamanho", "usar_ia": "segunda leitura por IA",
     "campo": "campo", "de": "de", "para": "para", "matricula": "matrícula", "datum": "datum", "fuso": "fuso",
+    "itens": "itens conferidos", "observacao": "observação",
 }
 
 

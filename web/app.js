@@ -524,6 +524,8 @@ async function paginaHistorico(qs) {
 /* ------------------------------------------------------------ RESULTADO */
 let ATUAL = null;
 
+// identificador curto de um texto (não guarda o conteúdo em si no navegador)
+const hashTxt = s => { let h = 5381; for (const ch of String(s).replace(/\s+/g, " ").trim()) h = (h * 33 + ch.codePointAt(0)) >>> 0; return h.toString(36); };
 function fonteBtn(f) {
   if (!f || !f.pagina) return "";
   const rot = `${f.ato ? f.ato + " · " : ""}p.${f.pagina}`;
@@ -602,7 +604,7 @@ async function paginaResultado(id) {
                 <hr><button role="menuitem" class="perigo" id="excluir">${ICO.lixo}Excluir análise</button>
               </div>
             </div>
-            ${conferido ? `<button class="btn" id="reabrir">Reabrir conferência</button>` : `<button class="btn primario" id="conferir">${ICO.ok}Registrar conferência</button>`}
+            ${conferido ? `<button class="btn" id="reabrir">Reabrir conferência</button>` : `<button class="btn primario" id="conferir">${ICO.ok}Iniciar conferência</button>`}
           </div>
         </div>
         <nav class="abas" id="abas">
@@ -637,7 +639,16 @@ async function paginaResultado(id) {
             <span class="rc-det">${pags.length} pág.${nOcr ? ` · OCR${confMedia != null ? ` ${confMedia}% de confiança` : ""}` : " · texto digital"}</span></a>
         </div>
         ${secaoIdent(res)}${secaoProprietarios(res)}${secaoTerreno(res)}${secaoEdif(res)}${secaoCoord(res, id)}${secaoPend(res)}${secaoAtos(res)}${secaoAudit(r)}
-      </div></section>
+      </div>
+      ${conferido ? "" : `<div class="barra-conf" id="barra-conf" hidden role="region" aria-label="Conferência em andamento">
+        <span class="bc-ico">${ic("doc")}</span>
+        <div class="bc-texto"><b id="bc-contagem">Conferência em andamento</b>
+          <div class="bc-barra" aria-hidden="true"><i id="bc-progresso"></i></div>
+          <span>Compare cada item com a matrícula original e marque ${ic("ok")} quando estiver correto.</span></div>
+        <div class="bc-acoes">
+          <button type="button" class="btn" id="cancelar-conf">Cancelar</button>
+          <button type="button" class="btn" id="proximo-conf">Próximo item${ic("proximo")}</button>
+          <button type="button" class="btn primario" id="concluir-conf">${ICO.ok}Concluir</button></div></div>`}</section>
     <section class="visualizador" id="visualizador" hidden aria-label="Documento original"><header>
         <span class="vis-ico">${ICO.pdf}</span>
         <span class="vis-nome" title="${esc(r.arquivo)}">${esc(r.arquivo)}</span>
@@ -750,7 +761,7 @@ function secaoAtos(res) {
       : '<p class="suave">Nenhum ato identificado.</p>'}</div></section>`;
 }
 // detalhe gravado em JSON vira texto legível (o mesmo critério do relatório em PDF)
-const CHAVES_AUD = { paginas: "páginas", ocr: "com OCR", ia: "IA", arquivo: "arquivo", bytes: "tamanho", usar_ia: "segunda leitura por IA", campo: "campo", de: "de", para: "para", matricula: "matrícula" };
+const CHAVES_AUD = { observacao: "observação", itens: "itens conferidos", paginas: "páginas", ocr: "com OCR", ia: "IA", arquivo: "arquivo", bytes: "tamanho", usar_ia: "segunda leitura por IA", campo: "campo", de: "de", para: "para", matricula: "matrícula" };
 function detalheAud(txt) {
   if (!txt) return "";
   let v;
@@ -767,7 +778,7 @@ function secaoAudit(r) {
 }
 
 // o PDF só é carregado quando o servidor pede para vê-lo (botão ou origem de um campo)
-function mostrarDocumento(abrir) {
+function mostrarDocumento(abrir, rolar = true) {
   const vis = $("#visualizador"), b = $("#ver-doc");
   if (!vis) return;
   vis.hidden = !abrir;
@@ -777,7 +788,7 @@ function mostrarDocumento(abrir) {
   $("span", b).textContent = abrir ? "Ocultar documento" : "Ver documento";
   const f = $("#pdf");
   if (abrir && !f.getAttribute("src")) f.src = `/api/analises/${ATUAL.id}/pdf#page=1&view=FitH`;
-  if (abrir && window.matchMedia("(max-width: 1100px)").matches) vis.scrollIntoView({ block: "start" });
+  if (abrir && rolar && window.matchMedia("(max-width: 1100px)").matches) vis.scrollIntoView({ block: "start" });
 }
 function irPagina(n, trecho, ato) {
   const f = $("#pdf");
@@ -852,7 +863,91 @@ function ligarResultado(id, res) {
     localStorage.removeItem("analiseAtual");
     toast("Análise excluída"); location.hash = "#/historico";
   };
-  if ($("#conferir")) $("#conferir").onclick = () => registrarConferencia(id, res);
+  // conferência item a item, com a matrícula aberta ao lado; a confirmação final só libera com tudo marcado
+  if ($("#conferir")) {
+    const bConf = $("#conferir"), barra = $("#barra-conf"), chave = "conferencia:" + id;
+    const estado = () => { try { return JSON.parse(localStorage.getItem(chave)) || null; } catch (_) { return null; } };
+    const salvar = marcados => localStorage.setItem(chave, JSON.stringify({ marcados: [...marcados] }));
+    let marcados = new Set(estado()?.marcados || []);
+    // cada item é identificado pelo que está escrito nele: se o valor mudar (edição), volta a ficar pendente
+    const itens = () => [
+      ...$$(".secao .campo", dados).map(el => ({ el, alvo: $(".rot", el), nome: $(".rot span", el).textContent.trim(),
+        chave: "c:" + ($(".val", el).dataset.caminho || $(".rot span", el).textContent.trim()) + ":" + hashTxt($(".val .conteudo", el)?.textContent || "") })),
+      ...$$(".proprietario", dados).map(el => ({ el, alvo: $(".topo", el), nome: "proprietário " + ($(".nome", el).textContent.trim()),
+        chave: "p:" + hashTxt($(".ident", el).textContent + $("dl", el).textContent + $(".pct", el).textContent) })),
+      ...$$(".pendencia", dados).map(el => ({ el, alvo: el, nome: "pendência", chave: "e:" + hashTxt(el.textContent) })),
+    ];
+    let lista = [];
+    const atualizar = () => {
+      let n = 0;
+      for (const it of lista) {
+        const ok = marcados.has(it.chave);
+        n += ok;
+        it.el.classList.toggle("item-ok", ok);
+        it.botao.setAttribute("aria-pressed", String(ok));
+        it.botao.title = ok ? "Conferido — clique para desmarcar" : "Marcar como conferido";
+      }
+      const total = lista.length, falta = total - n;
+      $("#bc-contagem").textContent = `${n} de ${total} ${total === 1 ? "item conferido" : "itens conferidos"}`;
+      $("#bc-progresso").style.width = total ? (100 * n / total) + "%" : "0";
+      const bFim = $("#concluir-conf");
+      bFim.disabled = falta > 0;
+      bFim.title = falta ? `Falta${falta > 1 ? "m" : ""} ${falta} ${falta > 1 ? "itens" : "item"} para conferir` : "";
+      $("#proximo-conf").disabled = falta === 0;
+      return { n, total };
+    };
+    const modoConferencia = (ligar, retomar = false) => {
+      barra.hidden = !ligar;
+      $(".resultado").classList.toggle("conferindo", ligar);
+      bConf.hidden = ligar;
+      $$(".chk-item", dados).forEach(b => b.remove());
+      $$(".item-ok", dados).forEach(el => el.classList.remove("item-ok"));
+      lista = [];
+      if (!ligar) { localStorage.removeItem(chave); marcados = new Set(); return; }
+      lista = itens();
+      for (const it of lista) {
+        it.botao = document.createElement("button");
+        it.botao.type = "button";
+        it.botao.className = "chk-item";
+        it.botao.dataset.chave = it.chave;
+        it.botao.setAttribute("aria-label", "Conferido: " + it.nome);
+        it.botao.innerHTML = ic("ok");
+        it.alvo.prepend(it.botao);
+      }
+      salvar(marcados);
+      atualizar();
+      mostrarDocumento(true, !retomar);
+    };
+    dados.addEventListener("click", e => {
+      const b = e.target.closest(".chk-item");
+      if (!b) return;
+      e.stopPropagation();
+      marcados.has(b.dataset.chave) ? marcados.delete(b.dataset.chave) : marcados.add(b.dataset.chave);
+      salvar(marcados);
+      atualizar();
+    }, true);
+    $("#proximo-conf").onclick = () => {
+      const it = lista.find(x => !marcados.has(x.chave));
+      if (!it) return;
+      const sec = it.el.closest(".secao");
+      if (sec) irSecao("#" + sec.id);
+      setTimeout(() => {
+        it.el.scrollIntoView({ block: "center" });
+        it.botao.focus({ preventScroll: true });
+        it.el.classList.add("item-foco");
+        setTimeout(() => it.el.classList.remove("item-foco"), 1600);
+      }, 0);
+    };
+    bConf.onclick = async () => { if (await exigirUsuario()) { modoConferencia(true); $("#proximo-conf").focus({ preventScroll: true }); } };
+    $("#cancelar-conf").onclick = () => { modoConferencia(false); bConf.focus(); };
+    $("#concluir-conf").onclick = async () => {
+      const { n, total } = atualizar();
+      if (n < total) return;
+      if (await registrarConferencia(id, res, { conferidos: n, total })) localStorage.removeItem(chave);
+    };
+    // conferência em andamento (ex.: depois de editar um campo) continua de onde parou
+    if (estado()) modoConferencia(true, true);
+  } else localStorage.removeItem("conferencia:" + id);
   if ($("#reabrir")) $("#reabrir").onclick = async () => {
     if (!(await exigirUsuario())) return;
     const ok = await dialogo({ titulo: "Reabrir conferência", corpo: "<p>A análise volta para <b>Aguardando conferência</b> e não deve ser usada no cadastro até nova conferência.</p>", ok: "Reabrir" });
@@ -930,27 +1025,28 @@ async function editarProprietarios(id, res) {
   render();
 }
 
-async function registrarConferencia(id, res) {
-  if (!(await exigirUsuario())) return;
+async function registrarConferencia(id, res, itens) {
+  if (!(await exigirUsuario())) return false;
   const soma = res.proprietarios.soma_percentual;
   const somaOk = soma !== null && soma !== undefined && Math.abs(soma - 100) < 0.01;
   const nErro = (res.pendencias || []).filter(p => p.nivel === "erro").length;
   const r = await dialogo({
     titulo: "Registrar conferência",
-    corpo: `<p class="suave">Confirme que os dados foram conferidos com a matrícula original por <b>${esc(usuario())}</b>.</p>
-      ${nErro ? `<div class="aviso erro">${ic("alerta")}<span>Há ${nErro} pendência(s) crítica(s). Confira cada uma antes de prosseguir.</span></div>` : ""}
+    corpo: `<div class="conf-resumo">${ic("ok")}<span><b>${itens.conferidos} de ${itens.total} itens</b> marcados como conferidos com a matrícula original por <b>${esc(usuario())}</b>.</span></div>
+      ${nErro ? `<div class="aviso erro">${ic("alerta")}<span>Há ${nErro} pendência(s) crítica(s). Registre na observação como foram resolvidas.</span></div>` : ""}
       ${!somaOk ? `<div class="aviso alerta">${ic("alerta")}<span>A soma dos percentuais não é 100% ou não é verificável. Justifique na observação.</span></div>` : ""}
-      <label class="chk"><input type="checkbox" name="c1" required> Conferi os proprietários atuais, documentos e percentuais com os atos da matrícula.</label>
-      <label class="chk"><input type="checkbox" name="c2" required> Conferi identificação, áreas, medidas e confrontantes.</label>
-      <label class="chk"><input type="checkbox" name="c3" required> Analisei todas as pendências e observações listadas.</label>
+      <label class="chk"><input type="checkbox" name="c1" required> Confirmo que os dados conferem com a matrícula e podem ser usados no cadastro.</label>
       <label class="rotulo-campo" for="dlg-obs">Observação ${somaOk ? '<span class="suave" style="font-weight:400">(opcional)</span>' : "(obrigatória)"}</label><textarea id="dlg-obs" name="obs" rows="3" placeholder="Registre aqui o que foi ajustado ou a justificativa"></textarea>`,
     ok: "Registrar conferência",
-    validar: d => (!(d.c1 && d.c2 && d.c3) ? "Marque as três confirmações para registrar a conferência."
+    validar: d => (!d.c1 ? "Marque a confirmação para registrar a conferência."
       : !somaOk && !d.obs.trim() ? "Informe a justificativa na observação." : null),
   });
-  if (!r) return;
-  try { await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "conferido", observacao: r.obs || null } }); toast("Conferência registrada"); navegar(); }
-  catch (e) { toast(e.message, true); }
+  if (!r) return false;
+  try {
+    await api(`/api/analises/${id}/conferencia`, { method: "POST", json: { status: "conferido", observacao: r.obs || null, itens_conferidos: itens.conferidos, itens_total: itens.total } });
+    localStorage.removeItem("conferencia:" + id);
+    toast("Conferência registrada"); navegar(); return true;
+  } catch (e) { toast(e.message, true); return false; }
 }
 
 async function reprocessar(id) {
