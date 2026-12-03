@@ -116,7 +116,9 @@ function mensagemNatal(d = new Date()) {
   return faltam === 0 ? "Feliz Natal!" : "Boas festas e feliz Ano Novo!";
 }
 const natalFaixa = () => (natalLigado() ? luzes() + neve(22) + cenaNatal() : "");
-const natalMensagem = () => (natalLigado() ? `<span class="natal-msg">${ic("natal")}${mensagemNatal()}</span>` : "");
+// pinheirinho colorido: o ícone de linha parecia um triângulo de alerta em tamanho pequeno
+const ARVORE = `<svg class="arvore" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 L17.5 11 H15 L19 17 H5 L9 11 H6.5 Z" fill="#00a77e" stroke="#fff" stroke-width=".8" stroke-linejoin="round"/><rect x="10.8" y="17" width="2.4" height="4" rx=".5" fill="#c98a2b"/><path d="M12 .8 l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z" fill="#ffcb04"/><circle cx="10.5" cy="13.5" r="1" fill="#f15a30"/><circle cx="14" cy="15" r="1" fill="#ffcb04"/><circle cx="12.6" cy="9.6" r=".9" fill="#00bfd7"/></svg>`;
+const natalMensagem = () => (natalLigado() ? `<span class="natal-msg">${ARVORE}${mensagemNatal()}</span>` : "");
 const natalFestao = () => (natalLigado() ? festao() : "");
 function iniciarNatal() {
   const lateral = $("#lateral"), botao = $("#menu-natal");
@@ -126,6 +128,7 @@ function iniciarNatal() {
       lateral.insertAdjacentHTML("afterbegin", luzes(4) + neve(16));
       $("#area-usuario").insertAdjacentHTML("beforebegin", cenaNatal("natal-menu"));
     }
+    if ($(".menu-natal-ico", botao)) $(".menu-natal-ico", botao).outerHTML = ARVORE;
     botao.hidden = !naEpoca();
     botao.setAttribute("aria-pressed", String(natalLigado()));
     $("span", botao).textContent = natalLigado() ? "Desligar o clima de Natal" : "Ligar o clima de Natal";

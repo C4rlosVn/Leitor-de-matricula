@@ -141,7 +141,8 @@ h3 { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; lette
 
 /* ================= Área principal ================= */
 main { flex: 1; min-width: 0; overflow: auto; outline: none; }
-.pagina { padding: 32px 32px 56px; max-width: 1480px; animation: entrar 260ms var(--curva); }
+/* centralizada: em monitores largos o conteúdo não fica colado à esquerda com um vão vazio à direita */
+.pagina { padding: 32px 40px 56px; max-width: 1600px; margin: 0 auto; animation: entrar 260ms var(--curva); }
 @keyframes entrar { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .cabecalho { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
 .cabecalho .sub { color: var(--texto-3); margin-top: 4px; }
@@ -528,11 +529,11 @@ dialog textarea, dialog input[type=text] { width: 100%; }
 @keyframes natal-brilho { 50% { opacity: .6; } }
 .lateral:has(> .natal-luzes) .lateral-marca { padding-top: 44px; }
 .natal-msg { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28); font-size: var(--fs-sm); font-weight: 600; }
-.natal-msg .icone { width: 16px; height: 16px; color: var(--pb-sol); }
+.natal-msg .arvore { width: 16px; height: 16px; flex: none; }
 .menu-natal { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 8px 12px; border: 0; border-radius: var(--raio-sm); background: none; color: rgba(255, 255, 255, .78); font-size: var(--fs-xs); text-align: left; cursor: pointer; }
 .menu-natal:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 .menu-natal:focus-visible { outline-color: #fff; }
-.menu-natal .icone { width: 16px; height: 16px; color: var(--pb-sol); }
+.menu-natal .arvore { width: 16px; height: 16px; flex: none; }
 /* Pinheiro no espaço livre do menu (só quando há altura) */
 .natal-menu { display: block; flex: 1 1 0; min-height: 0; max-height: 130px; width: 100%; margin: auto 0 0; pointer-events: none; }
 .lateral:has(> .natal-menu) .lateral-rodape { margin-top: 0; }
