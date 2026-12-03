@@ -192,6 +192,14 @@ const ICO = {
   pdf: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="12" y="17.5" text-anchor="middle" font-size="5.6" font-weight="700" fill="currentColor" font-family="Arial">PDF</text></svg>`,
   enviar: `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   x: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  externo: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  doc: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  mapa: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7l5-3 6 3 5-3v13l-5 3-6-3-5 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 4v13M15 7v13" stroke="currentColor" stroke-width="1.7"/></svg>`,
+  mais: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>`,
+  copiar: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`,
+  editar: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.8"/></svg>`,
+  refazer: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  lixo: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   ok: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   aviso: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
@@ -387,8 +395,8 @@ function campoHTML(rotulo, c, caminho, opts = {}) {
   return `<div class="campo ${c.status === "duvidoso" ? "duvidoso" : ""}"><div class="rot">${esc(rotulo)}</div>
     <div class="val" data-caminho="${caminho || ""}"><div class="conteudo">${txt !== null ? esc(txt) : NL} ${selos.join(" ")}${obs}${div}</div>
     <div class="ferramentas">${fonteBtn(c.fonte)}
-      ${txt !== null ? `<button class="btn-ico" data-copiar="${esc(txt)}" title="Copiar">Copiar</button>` : ""}
-      ${caminho && opts.editavel !== false ? `<button class="btn-ico" data-editar title="Editar">Editar</button>` : ""}</div></div></div>`;
+      ${txt !== null ? `<button class="btn-ico" data-copiar="${esc(txt)}" title="Copiar" aria-label="Copiar ${esc(rotulo)}">${ICO.copiar}</button>` : ""}
+      ${caminho && opts.editavel !== false ? `<button class="btn-ico" data-editar title="Editar" aria-label="Editar ${esc(rotulo)}">${ICO.editar}</button>` : ""}</div></div></div>`;
 }
 
 async function paginaResultado(id) {
@@ -410,33 +418,78 @@ async function paginaResultado(id) {
   const nErro = pend.filter(p => p.nivel === "erro").length, nAlerta = pend.filter(p => p.nivel === "alerta").length;
   const ident = res.imovel.identificacao;
   const conf = res.conferencia || {};
+  const conferido = conf.status === "conferido";
+  const pags = res.leitura.paginas;
+  const nOcr = pags.filter(p => p.metodo === "ocr").length;
+  const confs = pags.map(p => p.confianca).filter(v => v != null);
+  const confMedia = confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : null;
+  const props = res.proprietarios;
+  const soma = props.soma_percentual;
+  const somaCls = soma == null ? "alerta" : Math.abs(soma - 100) < 0.01 ? "ok" : "erro";
+  const area = res.imovel.terreno.area, ac = res.imovel.edificacoes.area_construida;
+  const sub = [ident.endereco.valor, ident.bairro.valor, ident.lote.valor ? "Lote " + ident.lote.valor : null, ident.quadra.valor ? "Quadra " + ident.quadra.valor : null].filter(Boolean);
   app.innerHTML = `<div class="resultado">
-    <section class="visualizador"><header><b>Documento original</b><span class="suave">${esc(r.arquivo)}</span>
-      <span style="margin-left:auto" class="suave">${res.leitura.paginas.length} pág. · ${res.leitura.paginas.filter(p => p.metodo === "ocr").length} com OCR</span>
-      <a class="btn-ico" href="/api/analises/${id}/pdf" target="_blank" rel="noopener">Abrir em nova aba</a></header>
+    <section class="visualizador"><header>
+        <span class="vis-ico">${ICO.pdf}</span>
+        <span class="vis-nome" title="${esc(r.arquivo)}">${esc(r.arquivo)}</span>
+        <span class="vis-info">${pags.length} pág.${nOcr ? ` · ${nOcr} com OCR` : ""}</span>
+        <a class="btn-ico vis-abrir" href="/api/analises/${id}/pdf" target="_blank" rel="noopener" title="Abrir em nova aba" aria-label="Abrir PDF em nova aba">${ICO.externo}</a></header>
       <div class="trecho-visto oculto" id="trecho"></div>
       <iframe id="pdf" title="Matrícula em PDF" src="/api/analises/${id}/pdf#page=1&view=FitH"></iframe></section>
     <section class="dados" id="dados">
-      <div class="dados-topo"><div class="linha1">
-        <div><h1>Matrícula ${esc(ident.matricula.valor || "não identificada")}</h1>
-          <div class="sub suave">${esc(ident.endereco.valor || "")}${ident.bairro.valor ? " · " + esc(ident.bairro.valor) : ""} · análise #${r.id} de ${dataHora(r.criado_em)}</div></div>
-        <div class="acoes">
-          <a class="btn" href="/api/analises/${id}/relatorio.pdf">Relatório PDF</a>
-          <a class="btn" href="#/croqui/${id}">Croqui e mapa</a>
-          <button class="btn" id="copiar-resumo">Copiar resumo</button>
-          <button class="btn" id="reproc" title="Nova leitura do PDF (descarta edições)">Reprocessar</button>
-          <button class="btn perigo" id="excluir">Excluir</button></div></div>
-        <div class="conferencia-barra ${conf.status === "conferido" ? "conferido" : "pendente"}">
-          <span>${conf.status === "conferido"
-            ? `<b>Conferido</b> por ${esc(conf.por)} em ${dataHora(conf.em)}${conf.observacao ? " — " + esc(conf.observacao) : ""}`
-            : `<b>Pendente de conferência humana.</b> Não utilizar no cadastro oficial antes da conferência.`}</span>
-          ${conf.status === "conferido" ? `<button class="btn" id="reabrir">Reabrir</button>` : `<button class="btn ok" id="conferir">Registrar conferência</button>`}</div>
-        <nav class="abas">
-          <a href="#s-ident" data-s>Identificação</a><a href="#s-prop" data-s>Proprietários <span class="n">${res.proprietarios.atuais.length}</span></a>
+      <div class="dados-topo">
+        <div class="topo-linha">
+          <div class="topo-titulo">
+            <div class="migalha"><a href="#/historico">Histórico</a><span>/</span>Análise nº ${r.id} · ${dataHora(r.criado_em)}</div>
+            <h1>Matrícula ${esc(ident.matricula.valor || "não identificada")}
+              <span class="status-pill ${conferido ? "ok" : "pendente"}">${conferido ? "Conferida" : "Aguardando conferência"}</span></h1>
+            <div class="sub">${sub.length ? sub.map(esc).join(" · ") : '<span class="suave">Endereço não localizado</span>'}</div>
+          </div>
+          <div class="acoes">
+            <a class="btn" href="/api/analises/${id}/relatorio.pdf">${ICO.doc}Relatório</a>
+            <a class="btn" href="#/croqui/${id}">${ICO.mapa}Croqui</a>
+            <div class="menu-mais">
+              <button class="btn btn-quad" id="btn-mais" aria-haspopup="menu" aria-expanded="false" title="Mais ações" aria-label="Mais ações">${ICO.mais}</button>
+              <div class="menu-pop oculto" id="menu-mais" role="menu">
+                <button role="menuitem" id="copiar-resumo">${ICO.copiar}Copiar resumo</button>
+                <button role="menuitem" id="reproc">${ICO.refazer}Reprocessar leitura<small>Nova leitura do PDF; descarta edições</small></button>
+                <hr><button role="menuitem" class="perigo" id="excluir">${ICO.lixo}Excluir análise</button>
+              </div>
+            </div>
+            ${conferido ? `<button class="btn" id="reabrir">Reabrir conferência</button>` : `<button class="btn primario" id="conferir">${ICO.ok}Registrar conferência</button>`}
+          </div>
+        </div>
+        <nav class="abas" id="abas">
+          <a href="#s-ident" data-s>Identificação</a>
+          <a href="#s-prop" data-s>Proprietários <span class="n">${props.atuais.length}</span></a>
           <a href="#s-terreno" data-s>Terreno</a><a href="#s-edif" data-s>Edificações</a><a href="#s-coord" data-s>Coordenadas</a>
-          <a href="#s-pend" data-s>Pendências ${nErro ? `<span class="selo erro">${nErro}</span>` : ""} ${nAlerta ? `<span class="selo alerta">${nAlerta}</span>` : ""}</a>
-          <a href="#s-atos" data-s>Atos <span class="n">${res.atos.length}</span></a><a href="#s-audit" data-s>Histórico</a></nav></div>
+          <a href="#s-pend" data-s>Pendências ${nErro ? `<span class="n erro">${nErro}</span>` : ""}${nAlerta ? `<span class="n alerta">${nAlerta}</span>` : ""}</a>
+          <a href="#s-atos" data-s>Atos <span class="n">${res.atos.length}</span></a><a href="#s-audit" data-s>Histórico</a></nav>
+      </div>
       <div class="secoes">
+        <div class="faixa-conf ${conferido ? "ok" : "pendente"}">${conferido ? ICO.ok : ICO.aviso}
+          <span>${conferido
+            ? `<b>Conferida</b> por ${esc(conf.por)} em ${dataHora(conf.em)}${conf.observacao ? ` — ${esc(conf.observacao)}` : ""}`
+            : `<b>Dados não conferidos.</b> Não utilize no cadastro oficial antes da conferência por um servidor.`}</span></div>
+        <div class="resumo-grade">
+          <a class="resumo-card" href="#s-prop" data-s>
+            <span class="rc-rot">Proprietários atuais</span>
+            <span class="rc-valor">${props.atuais.length || "—"}<small>${props.atuais.length === 1 ? "titular" : "titulares"}</small></span>
+            <span class="rc-det">${props.atuais.length ? props.atuais.slice(0, 2).map(t => esc((t.nome || "").split(" ").slice(0, 2).join(" "))).join(", ") + (props.atuais.length > 2 ? ` +${props.atuais.length - 2}` : "") : "não identificados"}</span>
+            <span class="rc-selo ${somaCls}">${soma != null ? `Soma ${pctFmt(soma)}` : "Soma não verificável"}</span></a>
+          <a class="resumo-card" href="#s-terreno" data-s>
+            <span class="rc-rot">Área do terreno</span>
+            <span class="rc-valor">${area.valor != null ? num(area.valor) : "—"}${area.valor != null ? "<small>m²</small>" : ""}</span>
+            <span class="rc-det">Construída: ${ac.valor != null ? num(ac.valor) + " m²" : "não localizada"}</span></a>
+          <a class="resumo-card" href="#s-pend" data-s>
+            <span class="rc-rot">Pendências</span>
+            <span class="rc-valor ${nErro ? "erro" : ""}">${nErro}<small>${nErro === 1 ? "crítica" : "críticas"}</small></span>
+            <span class="rc-det">${nAlerta} ${nAlerta === 1 ? "alerta" : "alertas"} para conferir</span></a>
+          <a class="resumo-card" href="#s-atos" data-s>
+            <span class="rc-rot">Leitura do documento</span>
+            <span class="rc-valor">${res.atos.length}<small>atos</small></span>
+            <span class="rc-det">${pags.length} pág.${nOcr ? ` · OCR${confMedia != null ? ` ${confMedia}% de confiança` : ""}` : " · texto digital"}</span></a>
+        </div>
         ${secaoIdent(res)}${secaoProprietarios(res)}${secaoTerreno(res)}${secaoEdif(res)}${secaoCoord(res, id)}${secaoPend(res)}${secaoAtos(res)}${secaoAudit(r)}
       </div></section></div>`;
   ligarResultado(id, res);
@@ -461,20 +514,28 @@ function secaoProprietarios(res) {
   const p = res.proprietarios;
   const soma = p.soma_percentual;
   const classe = soma === null || soma === undefined ? "alerta" : Math.abs(soma - 100) < 0.01 ? "ok" : "erro";
-  const cards = p.atuais.map((t, k) => `<div class="proprietario">
-      <div class="topo"><div><div class="nome">${esc(t.nome || "Nome não localizado")}
-        ${t.nua_propriedade ? ' <span class="selo alerta">Nua-propriedade</span>' : ""}${t.editado_por ? ' <span class="selo editado">Editado</span>' : ""}${t.ia_confirmou ? ' <span class="selo ok" title="A leitura por IA identificou o mesmo proprietário">Confirmado pela IA</span>' : ""}</div></div>
-        <div class="pct ${t.percentual === null || t.percentual === undefined ? "nd" : ""}">${t.percentual !== null && t.percentual !== undefined ? pctFmt(t.percentual) : "Percentual não declarado"}</div></div>
+  const cards = p.atuais.map(t => {
+    const ini = (t.nome || "?").trim().split(/\s+/).filter(w => w.length > 2 || /^[A-ZÀ-Ý]/.test(w)).map(w => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join("").toUpperCase();
+    const temPct = t.percentual !== null && t.percentual !== undefined;
+    const linha = [t.nome, t.documento, temPct ? pctFmt(t.percentual) : ""].filter(Boolean).join(" — ");
+    return `<article class="proprietario">
+      <header class="topo">
+        <span class="avatar">${esc(ini || "?")}</span>
+        <div class="ident"><div class="nome">${esc(t.nome || "Nome não localizado")}</div>
+          <div class="selos">${t.nua_propriedade ? '<span class="selo alerta">Nua-propriedade</span>' : ""}${t.editado_por ? '<span class="selo editado">Editado</span>' : ""}${t.ia_confirmou ? '<span class="selo ok" title="A leitura por IA identificou o mesmo proprietário">Confirmado pela IA</span>' : ""}</div></div>
+        <div class="pct ${temPct ? "" : "nd"}">${temPct ? pctFmt(t.percentual) : "Percentual<br>não declarado"}</div>
+        <button class="btn-ico" data-copiar="${esc(linha)}" title="Copiar nome, documento e percentual" aria-label="Copiar dados de ${esc(t.nome || "")}">${ICO.copiar}</button>
+      </header>
       <dl>
-        <dt>${esc(t.tipo_documento || "CPF/CNPJ")}</dt><dd>${t.documento ? `<span class="mono">${esc(t.documento)}</span> <button class="btn-ico" data-copiar="${esc(t.documento)}">Copiar</button>${t.documento_valido === false ? ' <span class="selo erro">Dígito verificador inválido</span>' : ""}` : NL}</dd>
-        <dt>Origem do percentual</dt><dd class="suave">${esc(ORIGEM_PCT[t.origem_percentual] || t.origem_percentual || "—")}${t.percentual_sugerido_ia != null ? ` · IA sugere ${pctFmt(t.percentual_sugerido_ia)}` : ""}</dd>
-        <dt>Cônjuge</dt><dd>${t.conjuge ? esc(t.conjuge) + (t.conjuge_doc ? ` <span class="mono suave">${esc(t.conjuge_doc)}</span>` : "") : '<span class="suave">—</span>'}</dd>
-        <dt>Regime de bens</dt><dd>${t.regime ? esc(t.regime) : '<span class="suave">—</span>'}</dd>
-        <dt>Aquisição</dt><dd>${esc(t.natureza_aquisicao || "")} · ${esc(t.ato_aquisicao || "")} · ${dataBr(t.data_aquisicao) || "data não localizada"} ${fonteBtn(t.fonte)}</dd>
+        <div><dt>${esc(t.tipo_documento || "CPF/CNPJ")}</dt><dd>${t.documento ? `<span class="mono">${esc(t.documento)}</span>${t.documento_valido === false ? ' <span class="selo erro">DV inválido</span>' : ""}${t.documento_corrigido_ocr ? ' <span class="selo alerta" title="Um caractere ilegível foi corrigido pelo dígito verificador">Corrigido</span>' : ""}` : NL}</dd></div>
+        <div><dt>Origem do percentual</dt><dd>${esc(ORIGEM_PCT[t.origem_percentual] || t.origem_percentual || "—")}${t.percentual_sugerido_ia != null ? ` · IA sugere ${pctFmt(t.percentual_sugerido_ia)}` : ""}</dd></div>
+        <div><dt>Cônjuge</dt><dd>${t.conjuge ? esc(t.conjuge) + (t.conjuge_doc ? ` <span class="mono suave">${esc(t.conjuge_doc)}</span>` : "") : '<span class="suave">—</span>'}</dd></div>
+        <div><dt>Regime de bens</dt><dd>${t.regime ? esc(t.regime) : '<span class="suave">—</span>'}</dd></div>
+        <div class="largo"><dt>Aquisição</dt><dd>${esc(t.natureza_aquisicao || "")}${t.ato_aquisicao ? ` · ${esc(t.ato_aquisicao)}` : ""} · ${dataBr(t.data_aquisicao) || "data não localizada"} ${fonteBtn(t.fonte)}</dd></div>
       </dl>
       ${(t.obs || []).length ? `<ul class="obs">${t.obs.map(o => `<li>${esc(o)}</li>`).join("")}</ul>` : ""}
-      <div style="margin-top:6px"><button class="btn-ico" data-copiar="${esc([t.nome, t.documento, t.percentual != null ? pctFmt(t.percentual) : ""].filter(Boolean).join(" — "))}">Copiar linha</button></div>
-    </div>`).join("");
+    </article>`;
+  }).join("");
   const onus = (p.onus || []).length ? `<h3 style="margin-top:14px">Ônus e gravames</h3><table class="lista"><thead><tr><th>Ato</th><th>Tipo</th><th>Favorecido</th><th>Situação</th></tr></thead><tbody>
       ${p.onus.map(o => `<tr><td class="mono">${esc(o.ato)}</td><td>${esc(o.tipo)}</td><td>${esc(o.favorecido || "—")}</td>
         <td>${o.ativo ? '<span class="selo alerta">Ativo</span>' : `<span class="selo info">Cancelado (${esc(o.cancelado_por || "")})</span>`}</td></tr>`).join("")}</tbody></table>` : "";
@@ -564,8 +625,39 @@ function ligarResultado(id, res) {
     const ed = e.target.closest("[data-editar]");
     if (ed) { editarInline(id, ed.closest(".val")); return; }
     const s = e.target.closest("[data-s]");
-    if (s) { e.preventDefault(); $(s.getAttribute("href")).scrollIntoView({ behavior: "smooth" }); }
+    if (s) { e.preventDefault(); irSecao(s.getAttribute("href")); }
   });
+  // rola a seção para logo abaixo do cabeçalho fixo (altura medida, não suposta)
+  const alturaTopo = () => $(".dados-topo", dados).offsetHeight;
+  const irSecao = sel => {
+    const alvo = $(sel);
+    const topo = alvo.getBoundingClientRect().top - dados.getBoundingClientRect().top + dados.scrollTop - alturaTopo() - 12;
+    dados.scrollTo({ top: Math.max(0, topo), behavior: "smooth" });
+  };
+  // menu "Mais ações"
+  const bMais = $("#btn-mais"), pop = $("#menu-mais");
+  const fecharMenu = () => { pop.classList.add("oculto"); bMais.setAttribute("aria-expanded", "false"); };
+  bMais.onclick = e => { e.stopPropagation(); const abrir = pop.classList.contains("oculto"); pop.classList.toggle("oculto", !abrir); bMais.setAttribute("aria-expanded", String(abrir)); };
+  pop.addEventListener("click", fecharMenu);
+  // ouvintes globais: os da tela anterior são removidos para não acumularem
+  if (window._sairResultado) window._sairResultado.abort();
+  const ctl = window._sairResultado = new AbortController();
+  document.addEventListener("click", e => { if (!e.target.closest(".menu-mais")) fecharMenu(); }, { signal: ctl.signal });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") fecharMenu(); }, { signal: ctl.signal });
+  // aba ativa conforme a seção visível
+  const abas = $$("#abas a");
+  const secoes = $$(".secao[id]", dados);
+  let quadro = 0;
+  const marcarAba = () => {
+    quadro = 0;
+    const linha = dados.getBoundingClientRect().top + alturaTopo() + 24;
+    let atual = secoes[0];
+    for (const sec of secoes) if (sec.getBoundingClientRect().top <= linha) atual = sec;
+    if (dados.scrollTop + dados.clientHeight >= dados.scrollHeight - 4) atual = secoes[secoes.length - 1];
+    abas.forEach(a => a.classList.toggle("ativa", !!atual && a.getAttribute("href") === "#" + atual.id));
+  };
+  dados.addEventListener("scroll", () => { if (!quadro) quadro = requestAnimationFrame(marcarAba); }, { passive: true });
+  marcarAba();
   $("#copiar-resumo").onclick = () => copiar(resumoTexto(res));
   $("#reproc").onclick = () => reprocessar(id);
   $("#excluir").onclick = async () => {
