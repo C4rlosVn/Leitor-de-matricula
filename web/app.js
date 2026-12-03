@@ -542,9 +542,10 @@ function campoHTML(rotulo, c, caminho, opts = {}) {
   if (c.status === "editado") selos.push(`<span class="selo editado" title="Original: ${esc(c.original?.valor ?? "não localizado")} · ${esc(c.editado_por || "")}">Editado</span>`);
   const obs = c.obs ? `<div class="obs ${c.status === "duvidoso" ? "" : "neutra"}">${esc(c.obs)}</div>` : "";
   const div = c.divergencia_ia ? `<div class="obs">IA leu: “${esc(c.divergencia_ia.valor)}” ${fonteBtn(c.divergencia_ia.fonte)}</div>` : "";
-  return `<div class="campo ${c.status === "duvidoso" ? "duvidoso" : ""}"><div class="rot">${esc(rotulo)}</div>
+  const cls = ["campo", c.status === "duvidoso" ? "duvidoso" : "", opts.largo ? "largo" : ""].filter(Boolean).join(" ");
+  return `<div class="${cls}"><div class="rot"><span>${esc(rotulo)}</span>${fonteBtn(c.fonte)}</div>
     <div class="val" data-caminho="${caminho || ""}"><div class="conteudo">${txt !== null ? esc(txt) : NL} ${selos.join(" ")}${obs}${div}</div>
-    <div class="ferramentas">${fonteBtn(c.fonte)}
+    <div class="ferramentas">
       ${txt !== null ? `<button class="btn-ico" data-copiar="${esc(txt)}" title="Copiar" aria-label="Copiar ${esc(rotulo)}">${ICO.copiar}</button>` : ""}
       ${caminho && opts.editavel !== false ? `<button class="btn-ico" data-editar title="Editar" aria-label="Editar ${esc(rotulo)}">${ICO.editar}</button>` : ""}</div></div></div>`;
 }
@@ -580,13 +581,6 @@ async function paginaResultado(id) {
   const area = res.imovel.terreno.area, ac = res.imovel.edificacoes.area_construida;
   const sub = [ident.endereco.valor, ident.bairro.valor, ident.lote.valor ? "Lote " + ident.lote.valor : null, ident.quadra.valor ? "Quadra " + ident.quadra.valor : null].filter(Boolean);
   app.innerHTML = `<div class="resultado">
-    <section class="visualizador"><header>
-        <span class="vis-ico">${ICO.pdf}</span>
-        <span class="vis-nome" title="${esc(r.arquivo)}">${esc(r.arquivo)}</span>
-        <span class="vis-info">${pags.length} pág.${nOcr ? ` · ${nOcr} com OCR` : ""}</span>
-        <a class="btn-ico vis-abrir" href="/api/analises/${id}/pdf" target="_blank" rel="noopener" title="Abrir em nova aba" aria-label="Abrir PDF em nova aba">${ICO.externo}</a></header>
-      <div class="trecho-visto oculto" id="trecho"></div>
-      <iframe id="pdf" title="Matrícula em PDF" src="/api/analises/${id}/pdf#page=1&view=FitH"></iframe></section>
     <section class="dados" id="dados">
       <div class="dados-topo">
         <div class="topo-linha">
@@ -597,7 +591,8 @@ async function paginaResultado(id) {
             <div class="sub">${sub.length ? sub.map(esc).join(" · ") : '<span class="suave">Endereço não localizado</span>'}</div>
           </div>
           <div class="acoes">
-            <a class="btn" href="/api/analises/${id}/relatorio.pdf">${ICO.doc}Relatório</a>
+            <button type="button" class="btn" id="ver-doc" aria-controls="visualizador" aria-expanded="false">${ic("doc")}<span>Ver documento</span></button>
+            <a class="btn" href="/api/analises/${id}/relatorio.pdf">${ic("baixar")}Relatório</a>
             <a class="btn" href="#/croqui/${id}">${ICO.mapa}Croqui</a>
             <div class="menu-mais">
               <button class="btn btn-quad" id="btn-mais" aria-haspopup="menu" aria-expanded="false" title="Mais ações" aria-label="Mais ações">${ICO.mais}</button>
@@ -642,7 +637,15 @@ async function paginaResultado(id) {
             <span class="rc-det">${pags.length} pág.${nOcr ? ` · OCR${confMedia != null ? ` ${confMedia}% de confiança` : ""}` : " · texto digital"}</span></a>
         </div>
         ${secaoIdent(res)}${secaoProprietarios(res)}${secaoTerreno(res)}${secaoEdif(res)}${secaoCoord(res, id)}${secaoPend(res)}${secaoAtos(res)}${secaoAudit(r)}
-      </div></section></div>`;
+      </div></section>
+    <section class="visualizador" id="visualizador" hidden aria-label="Documento original"><header>
+        <span class="vis-ico">${ICO.pdf}</span>
+        <span class="vis-nome" title="${esc(r.arquivo)}">${esc(r.arquivo)}</span>
+        <span class="vis-info">${pags.length} pág.${nOcr ? ` · ${nOcr} com OCR` : ""}</span>
+        <a class="btn-ico" href="/api/analises/${id}/pdf" target="_blank" rel="noopener" title="Abrir em nova aba" aria-label="Abrir PDF em nova aba">${ICO.externo}</a>
+        <button type="button" class="btn-ico" id="fechar-doc" title="Fechar documento" aria-label="Fechar documento">${ic("fechar")}</button></header>
+      <div class="trecho-visto oculto" id="trecho"></div>
+      <iframe id="pdf" title="Matrícula em PDF"></iframe></section></div>`;
   ligarResultado(id, res);
 }
 
@@ -705,7 +708,7 @@ function secaoTerreno(res) {
   return `<section class="painel secao" id="s-terreno"><header><h2>Características do terreno</h2></header><div class="corpo"><div class="campos">
     ${campoHTML("Área do terreno (m²)", t.area, b + "area")}
     ${lados.map(([k, n]) => campoHTML(n + " (m)", t.medidas[k].medida, `${b}medidas.${k}.medida`) + campoHTML("Confrontante — " + n.toLowerCase(), t.medidas[k].confrontante, `${b}medidas.${k}.confrontante`)).join("")}
-    ${campoHTML("Descrição na matrícula", t.descricao, null, { editavel: false })}
+    ${campoHTML("Descrição na matrícula", t.descricao, null, { editavel: false, largo: true })}
   </div></div></section>`;
 }
 function secaoEdif(res) {
@@ -713,7 +716,7 @@ function secaoEdif(res) {
   return `<section class="painel secao" id="s-edif"><header><h2>Edificações</h2></header><div class="corpo"><div class="campos">
     ${campoHTML("Área construída (m²)", e.area_construida, "imovel.edificacoes.area_construida")}</div>
     ${e.itens.length ? `<table class="lista" style="margin-top:10px"><thead><tr><th>Ato</th><th>Tipo</th><th>Descrição</th><th class="num">Área (m²)</th><th></th></tr></thead><tbody>
-      ${e.itens.map(i => `<tr><td class="mono">${esc(i.ato)}</td><td>${esc(i.tipo)}</td><td>${esc(i.descricao || "—")}</td><td class="num">${i.area ? num(i.area) : "—"}</td><td>${fonteBtn(i.fonte)}</td></tr>`).join("")}
+      ${e.itens.map(i => `<tr><td class="mono">${esc(i.ato)}</td><td>${esc({ construcao: "Construção", ampliacao: "Ampliação", demolicao: "Demolição" }[i.tipo] || i.tipo)}</td><td>${esc(i.descricao || "—")}</td><td class="num">${i.area ? num(i.area) : "—"}</td><td>${fonteBtn(i.fonte)}</td></tr>`).join("")}
     </tbody></table>` : '<p class="suave">Nenhuma averbação de construção localizada.</p>'}</div></section>`;
 }
 function secaoCoord(res, id) {
@@ -722,7 +725,7 @@ function secaoCoord(res, id) {
   if (!c.possivel) corpo = `<div class="aviso info">${ic("info")}<span>Não foi possível gerar o croqui: ${esc(c.motivo)}</span></div>`;
   else corpo = `<div class="campos">
       <div class="campo"><div class="rot">Origem da geometria</div><div class="val"><div class="conteudo">${esc({ coordenadas_utm: "Coordenadas UTM", coordenadas_geograficas: "Coordenadas geográficas", memorial_azimutes: "Memorial com azimutes/rumos e distâncias", medidas_retangulo: "Medidas lineares (retângulo confirmado pela área)" }[c.metodo] || c.metodo)}</div></div></div>
-      <div class="campo"><div class="rot">Sistema de referência</div><div class="val"><div class="conteudo">${s.datum ? esc(s.datum_nome) : NL}${s.fuso ? ` · fuso ${s.fuso}S` : ""}${s.epsg ? ` · EPSG:${s.epsg}` : ""}${s.origem === "informado_pelo_usuario" ? ' <span class="selo editado">Informado pelo usuário</span>' : ""}</div><div class="ferramentas">${fonteBtn(s.fonte_datum)}</div></div></div>
+      <div class="campo"><div class="rot"><span>Sistema de referência</span>${fonteBtn(s.fonte_datum)}</div><div class="val"><div class="conteudo">${s.datum ? esc(s.datum_nome) : NL}${s.fuso ? ` · fuso ${s.fuso}S` : ""}${s.epsg ? ` · EPSG:${s.epsg}` : ""}${s.origem === "informado_pelo_usuario" ? ' <span class="selo editado">Informado pelo usuário</span>' : ""}</div></div></div>
       <div class="campo"><div class="rot">Área calculada × registrada</div><div class="val"><div class="conteudo">${num(c.area_calculada)} m² × ${c.area_registrada ? num(c.area_registrada) + " m²" : NL}${c.diferenca_area_pct !== null && c.diferenca_area_pct !== undefined ? ` <span class="selo ${Math.abs(c.diferenca_area_pct) > 5 ? "erro" : Math.abs(c.diferenca_area_pct) > 1 ? "alerta" : "ok"}">${c.diferenca_area_pct > 0 ? "+" : ""}${num(c.diferenca_area_pct)}%</span>` : ""}</div></div></div>
     </div>
     <div class="tabela-wrap"><table class="lista" style="margin-top:10px"><thead><tr><th>Vértice</th><th class="num">E / x</th><th class="num">N / y</th><th class="num">Lado (m)</th><th>Azimute</th><th>Confrontante</th><th></th></tr></thead><tbody>
@@ -746,20 +749,46 @@ function secaoAtos(res) {
       <div><b>${esc(a.natureza_rotulo)}</b> ${fonteBtn({ pagina: a.pagina, ato: a.id, trecho: a.resumo })}<div class="resumo">${esc(a.resumo.slice(0, 260))}${a.resumo.length > 260 ? "…" : ""}</div></div></li>`).join("")}</ul>`
       : '<p class="suave">Nenhum ato identificado.</p>'}</div></section>`;
 }
+// detalhe gravado em JSON vira texto legível (o mesmo critério do relatório em PDF)
+const CHAVES_AUD = { paginas: "páginas", ocr: "com OCR", ia: "IA", arquivo: "arquivo", bytes: "tamanho", usar_ia: "segunda leitura por IA", campo: "campo", de: "de", para: "para", matricula: "matrícula" };
+function detalheAud(txt) {
+  if (!txt) return "";
+  let v;
+  try { v = JSON.parse(txt); } catch (_) { return String(txt); }
+  if (typeof v === "string") return v;
+  if (v && typeof v === "object" && !Array.isArray(v)) return Object.entries(v).filter(([, x]) => x !== null && x !== "" && x !== false).map(([k, x]) =>
+    `${CHAVES_AUD[k] || k}: ${k === "bytes" ? (x >= 1048576 ? (x / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(x / 1024)) + " KB") : x === true ? "sim" : typeof x === "object" ? JSON.stringify(x).slice(0, 90) : x}`).join(" · ");
+  return JSON.stringify(v).slice(0, 160);
+}
 function secaoAudit(r) {
   return `<section class="painel secao" id="s-audit"><header><h2>Histórico de alterações</h2></header><div class="corpo">
-    ${(r.auditoria || []).length ? `<table class="lista"><tbody>${r.auditoria.map(a => `<tr><td class="suave peq" style="white-space:nowrap">${dataHora(a.quando)}</td><td>${esc(a.usuario || "")}</td><td>${esc(a.acao)}</td><td class="peq suave">${esc((a.detalhe || "").slice(0, 200))}</td></tr>`).join("")}</tbody></table>` : '<p class="suave">Sem registros.</p>'}
+    ${(r.auditoria || []).length ? `<table class="lista"><tbody>${r.auditoria.map(a => `<tr><td class="suave peq" style="white-space:nowrap">${dataHora(a.quando)}</td><td>${esc(a.usuario || "")}</td><td>${esc(a.acao)}</td><td class="peq suave">${esc(detalheAud(a.detalhe).slice(0, 220))}</td></tr>`).join("")}</tbody></table>` : '<p class="suave">Sem registros.</p>'}
   </div></section>`;
 }
 
+// o PDF só é carregado quando o servidor pede para vê-lo (botão ou origem de um campo)
+function mostrarDocumento(abrir) {
+  const vis = $("#visualizador"), b = $("#ver-doc");
+  if (!vis) return;
+  vis.hidden = !abrir;
+  $(".resultado").classList.toggle("com-documento", abrir);
+  b.setAttribute("aria-expanded", String(abrir));
+  b.classList.toggle("ativo", abrir);
+  $("span", b).textContent = abrir ? "Ocultar documento" : "Ver documento";
+  const f = $("#pdf");
+  if (abrir && !f.getAttribute("src")) f.src = `/api/analises/${ATUAL.id}/pdf#page=1&view=FitH`;
+  if (abrir && window.matchMedia("(max-width: 1100px)").matches) vis.scrollIntoView({ block: "start" });
+}
 function irPagina(n, trecho, ato) {
   const f = $("#pdf");
   if (!f) return;
   const id = ATUAL.id;
+  mostrarDocumento(true);
   f.src = "about:blank";
   setTimeout(() => (f.src = `/api/analises/${id}/pdf#page=${n}&view=FitH`), 30);
   const t = $("#trecho");
-  if (trecho) {
+  if (!trecho) t.classList.add("oculto");
+  else {
     t.innerHTML = `<span><b>Origem: ${esc(ato ? ato + ", " : "")}página ${n}</b> — “${esc(trecho)}”</span><button type="button" class="btn-ico" data-fechar title="Fechar" aria-label="Fechar trecho">${ic("fechar")}</button>`;
     t.classList.remove("oculto");
     $("[data-fechar]", t).onclick = () => t.classList.add("oculto");
@@ -787,6 +816,8 @@ function ligarResultado(id, res) {
     const topo = alvo.getBoundingClientRect().top - dados.getBoundingClientRect().top + dados.scrollTop - alturaTopo() - 12;
     dados.scrollTo({ top: Math.max(0, topo), behavior: "smooth" });
   };
+  $("#ver-doc").onclick = () => mostrarDocumento($("#visualizador").hidden);
+  $("#fechar-doc").onclick = () => { mostrarDocumento(false); $("#ver-doc").focus(); };
   // menu "Mais ações"
   const bMais = $("#btn-mais"), pop = $("#menu-mais");
   const fecharMenu = () => { pop.classList.add("oculto"); bMais.setAttribute("aria-expanded", "false"); };

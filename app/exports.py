@@ -338,6 +338,32 @@ def croqui_pdf(res):
 
 
 # ------------------------------- relatório -------------------------------
+# Mesmo padrão visual da interface (Portal de Logradouros): cartões claros, selos coloridos,
+# títulos de seção numerados e tabelas com cabeçalho azul-claro.
+
+R_TEXTO = colors.HexColor("#17212B")
+R_SUAVE = colors.HexColor("#6A7581")
+R_BORDA = colors.HexColor("#E3E7EB")
+R_FUNDO = colors.HexColor("#F8FAFB")
+R_MAR50 = colors.HexColor("#EAF3FA")
+R_MAR100 = colors.HexColor("#D4E7F5")
+R_MAR700 = colors.HexColor("#005A95")
+R_OK, R_OK_F = colors.HexColor("#00785B"), colors.HexColor("#E2F5EE")
+R_ERRO, R_ERRO_F = colors.HexColor("#C0391B"), colors.HexColor("#FDECE6")
+R_AVISO, R_AVISO_F = colors.HexColor("#7A5A00"), colors.HexColor("#FFF6D6")
+R_ALERTA, R_ALERTA_F = colors.HexColor("#9A4A00"), colors.HexColor("#FFF4E0")
+LARGURA_UTIL = 178 * mm
+
+ROTULO_ORIGEM_PCT = {
+    "declarado": "declarado no ato", "calculado": "calculado das frações declaradas", "fracao_transmitida": "fração transmitida no ato",
+    "unico_titular": "único titular", "nao_declarado": "não declarado no documento", "incerto": "incerto",
+}
+TIPO_EDIFICACAO = {"construcao": "Construção", "ampliacao": "Ampliação", "demolicao": "Demolição"}
+CHAVES_AUDITORIA = {
+    "paginas": "páginas", "ocr": "com OCR", "ia": "IA", "arquivo": "arquivo", "bytes": "tamanho", "usar_ia": "segunda leitura por IA",
+    "campo": "campo", "de": "de", "para": "para", "matricula": "matrícula", "datum": "datum", "fuso": "fuso",
+}
+
 
 class CroquiFlowable(Flowable):
     def __init__(self, cr, mat, w, h):
@@ -345,151 +371,382 @@ class CroquiFlowable(Flowable):
         self.cr, self.mat, self.width, self.height = cr, mat, w, h
 
     def draw(self):
-        self.canv.setStrokeColor(COR_LINHA)
-        self.canv.rect(0, 0, self.width, self.height)
+        self.canv.setStrokeColor(R_BORDA)
+        self.canv.setLineWidth(0.6)
+        self.canv.roundRect(0, 0, self.width, self.height, 6, stroke=1, fill=0)
         desenhar_croqui(self.canv, self.cr, 0, 0, self.width, self.height, self.mat, compacto=True)
+
+
+class _CanvasNumerado(rl_canvas.Canvas):
+    """Guarda as páginas para escrever "Página X de Y" no rodapé depois de saber o total."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._paginas = []
+
+    def showPage(self):
+        self._paginas.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        total = len(self._paginas)
+        for estado in self._paginas:
+            self.__dict__.update(estado)
+            self.setFont(FONTE, 7)
+            self.setFillColor(R_SUAVE)
+            self.drawRightString(A4[0] - 16 * mm, 9 * mm, f"Página {self._pageNumber} de {total}")
+            super().showPage()
+        super().save()
+
+
+def _data_hora(iso):
+    if not iso:
+        return "—"
+    s = str(iso)
+    d = data_br(s[:10]) or s[:10]
+    return d + (" " + s[11:16] if len(s) > 15 else "")
+
+
+def _detalhe_auditoria(txt):
+    """Detalhe gravado em JSON vira texto legível ("1 página · 0 com OCR")."""
+    if not txt:
+        return ""
+    try:
+        v = json.loads(txt)
+    except (TypeError, ValueError):
+        return str(txt)
+    if isinstance(v, str):
+        return v
+    if isinstance(v, dict):
+        partes = []
+        for k, x in v.items():
+            if x is None or x == "" or x is False:
+                continue
+            if k == "bytes" and isinstance(x, (int, float)):
+                x = f"{x / 1048576:.1f} MB".replace(".", ",") if x >= 1048576 else f"{max(1, round(x / 1024))} KB"
+            elif x is True:
+                x = "sim"
+            elif isinstance(x, (list, dict)):
+                x = json.dumps(x, ensure_ascii=False)[:90]
+            partes.append(f"{CHAVES_AUDITORIA.get(k, k)}: {x}")
+        return " · ".join(partes)
+    return json.dumps(v, ensure_ascii=False)[:160]
 
 
 def relatorio_pdf(res, auditoria=None):
     buf = io.BytesIO()
-    mat = res["imovel"]["identificacao"]["matricula"]["valor"] or "—"
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=24 * mm, bottomMargin=18 * mm,
-                            title=f"Análise da Matrícula {mat}", author=f"Prefeitura de {config.MUNICIPIO}")
-    s_h1 = ParagraphStyle("h1", fontName=FONTE_B, fontSize=11.5, textColor=COR_PRIMARIA, spaceBefore=10, spaceAfter=5)
-    s_n = ParagraphStyle("n", fontName=FONTE, fontSize=8.5, leading=11, textColor=COR_TEXTO, alignment=TA_LEFT)
-    s_p = ParagraphStyle("p", parent=s_n, fontSize=7.5, leading=9.5, textColor=COR_SUAVE)
-    s_b = ParagraphStyle("b", parent=s_n, fontName=FONTE_B)
-    P = lambda t, st=s_n: Paragraph(_t(escape(str(t)) if t is not None else ""), st)  # noqa: E731
-
-    def tabela(linhas, larg, cab=None):
-        data = ([[P(h, s_b) for h in cab]] if cab else []) + [[x if isinstance(x, (Flowable, list)) else P(x) for x in ln] for ln in linhas]
-        t = Table(data, colWidths=larg, repeatRows=1 if cab else 0)
-        estilo = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, COR_LINHA),
-                  ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
-        if cab:
-            estilo.append(("BACKGROUND", (0, 0), (-1, 0), COR_CABECALHO_TABELA))
-        t.setStyle(TableStyle(estilo))
-        return t
-
-    el = []
-    conf = res.get("conferencia") or {}
-    st_conf = "CONFERIDO" if conf.get("status") == "conferido" else "PENDENTE DE CONFERÊNCIA"
-    cor_conf = "#067647" if conf.get("status") == "conferido" else "#B42318"
-    el.append(Paragraph(_t(f"<font color='{cor_conf}'><b>{st_conf}</b></font>"
-                           + (f" — por {escape(conf.get('por') or '')} em {escape((conf.get('em') or '')[:16].replace('T', ' '))}" if conf.get("status") == "conferido" else "")
-                           ), s_n))
-    el.append(Paragraph(_t(AVISO_RELATORIO), s_p))
-
     ident = res["imovel"]["identificacao"]
     terreno = res["imovel"]["terreno"]
     edif = res["imovel"]["edificacoes"]
-    L2 = [48 * mm, 92 * mm, 38 * mm]
-    el.append(Paragraph("1. Identificação do imóvel", s_h1))
-    rot = [("matricula", "Matrícula"), ("cnm", "CNM"), ("cartorio", "Cartório"), ("inscricao_imobiliaria", "Inscrição imobiliária"),
-           ("endereco", "Endereço"), ("bairro", "Bairro"), ("lote", "Lote"), ("quadra", "Quadra"), ("loteamento", "Loteamento"),
-           ("zona", "Zona")]
-    el.append(tabela([[r, _v(ident[k]), _orig(ident[k])] for k, r in rot], L2))
-
-    el.append(Paragraph("2. Proprietários atuais", s_h1))
     props = res["proprietarios"]
-    linhas = []
-    for p in props["atuais"]:
-        nome = (p.get("nome") or "Não localizado") + (" (nua-propriedade)" if p.get("nua_propriedade") else "")
-        doc_ = p.get("documento") or "Não localizado"
-        pct = f"{fmt_num(p['percentual'], 4).rstrip('0').rstrip(',')}%" if p.get("percentual") is not None else "Não declarado"
-        conj = (p.get("conjuge") or "—") + (f" · {p['regime']}" if p.get("regime") else "")
-        aq = f"{p.get('ato_aquisicao') or '—'} · {data_br(p.get('data_aquisicao')) or 's/ data'}"
-        obs = "; ".join(p.get("obs") or [])
-        linhas.append([[P(nome, s_b)] + ([P(obs, s_p)] if obs else []), doc_, pct, conj, aq])
-    if not linhas:
-        linhas = [["Nenhum proprietário identificado", "", "", "", ""]]
-    el.append(tabela(linhas, [48 * mm, 30 * mm, 20 * mm, 45 * mm, 35 * mm], ["Nome", "CPF/CNPJ", "Percentual", "Cônjuge · regime", "Aquisição"]))
-    soma = props.get("soma_percentual")
-    el.append(Paragraph(_t(f"Soma dos percentuais: <b>{fmt_num(soma) + '%' if soma is not None else 'não verificável'}</b>"), s_n))
-    onus = [o for o in props.get("onus") or []]
-    if onus:
-        el.append(Spacer(1, 4))
-        el.append(tabela([[o["ato"], o["tipo"], o.get("favorecido") or "—", "Ativo" if o["ativo"] else f"Cancelado ({o.get('cancelado_por')})"] for o in onus],
-                         [18 * mm, 45 * mm, 80 * mm, 35 * mm], ["Ato", "Ônus/gravame", "Favorecido", "Situação"]))
+    mat = ident["matricula"]["valor"] or "—"
+    agora = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=26 * mm, bottomMargin=18 * mm,
+                            title=f"Análise da Matrícula {mat}", author=f"Prefeitura de {config.MUNICIPIO}")
 
-    el.append(Paragraph("3. Características do terreno", s_h1))
-    linhas = [["Área do terreno", _v(terreno["area"], " m²"), _orig(terreno["area"])]]
+    # estilos
+    s_n = ParagraphStyle("n", fontName=FONTE, fontSize=8.6, leading=11.4, textColor=R_TEXTO, alignment=TA_LEFT)
+    s_b = ParagraphStyle("b", parent=s_n, fontName=FONTE_B)
+    s_p = ParagraphStyle("p", parent=s_n, fontSize=7.4, leading=9.6, textColor=R_SUAVE)
+    s_rot = ParagraphStyle("rot", parent=s_n, fontSize=7, leading=9, textColor=R_SUAVE)
+    s_th = ParagraphStyle("th", parent=s_n, fontName=FONTE_B, fontSize=7, leading=9, textColor=R_MAR700)
+    s_sec = ParagraphStyle("sec", parent=s_n, fontName=FONTE_B, fontSize=11.5, leading=14, textColor=R_TEXTO)
+    s_num = ParagraphStyle("num", parent=s_n, fontName=FONTE_B, fontSize=9, leading=11, textColor=colors.white, alignment=1)
+    s_titulo = ParagraphStyle("tit", parent=s_n, fontName=FONTE_B, fontSize=20, leading=24, textColor=R_TEXTO)
+    s_sobre = ParagraphStyle("sobre", parent=s_n, fontName=FONTE_B, fontSize=7.5, leading=10, textColor=COR_PRIMARIA)
+    s_kpi = ParagraphStyle("kpi", parent=s_n, fontName=FONTE_B, fontSize=15, leading=18, textColor=R_TEXTO)
+    s_pct = ParagraphStyle("pct", parent=s_n, fontName=FONTE_B, fontSize=15, leading=18, textColor=COR_PRIMARIA, alignment=2)
+
+    def P(t, st=s_n):
+        return Paragraph(_t(escape(str(t)) if t is not None else ""), st)
+
+    def H(t, st=s_n):  # texto já com marcação (<b>, <font>)
+        return Paragraph(_t(t), st)
+
+    def tabela(linhas, larg, cab=None, zebra=True):
+        data = ([[P(h, s_th) for h in cab]] if cab else []) + [[x if isinstance(x, (Flowable, list)) else P(x) for x in ln] for ln in linhas]
+        t = Table(data, colWidths=larg, repeatRows=1 if cab else 0)
+        est = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, R_BORDA),
+               ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+               ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5)]
+        ini = 1 if cab else 0
+        if cab:
+            est += [("BACKGROUND", (0, 0), (-1, 0), R_MAR50), ("LINEBELOW", (0, 0), (-1, 0), 0.6, R_MAR100)]
+        if zebra:
+            for i in range(ini + 1, len(data), 2):
+                est.append(("BACKGROUND", (0, i), (-1, i), R_FUNDO))
+        t.setStyle(TableStyle(est))
+        return t
+
+    def secao(n, titulo, sub=None):
+        num = Table([[P(str(n), s_num)]], colWidths=[6.2 * mm], rowHeights=[6.2 * mm])
+        num.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), COR_PRIMARIA), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                 ("ROUNDEDCORNERS", [3, 3, 3, 3]), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+        cel = [P(titulo, s_sec)] + ([P(sub, s_p)] if sub else [])
+        t = Table([[num, cel]], colWidths=[9 * mm, LARGURA_UTIL - 9 * mm])
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LINEBELOW", (0, 0), (-1, 0), 0.8, R_BORDA)]))
+        # o título nunca fica sozinho no pé da página: vai junto com o que vem depois
+        t.keepWithNext = True
+        esp = Spacer(1, 6)
+        esp.keepWithNext = True
+        return [Spacer(1, 11), t, esp]
+
+    def caixa(conteudo, fundo, borda, larg=LARGURA_UTIL, barra=None, pad=7):
+        t = Table([[conteudo]], colWidths=[larg])
+        est = [("BACKGROUND", (0, 0), (-1, -1), fundo), ("BOX", (0, 0), (-1, -1), 0.6, borda), ("ROUNDEDCORNERS", [5, 5, 5, 5]),
+               ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
+               ("LEFTPADDING", (0, 0), (-1, -1), pad + 2), ("RIGHTPADDING", (0, 0), (-1, -1), pad + 2)]
+        if barra is not None:
+            est.append(("LINEBEFORE", (0, 0), (0, -1), 3, barra))
+        t.setStyle(TableStyle(est))
+        return t
+
+    def selo(texto, cor, fundo, larg=None):
+        t = Table([[H(f"<font color='{cor.hexval().replace('0x', '#')}'><b>{escape(texto)}</b></font>", s_rot)]], colWidths=[larg] if larg else None)
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), fundo), ("ROUNDEDCORNERS", [6, 6, 6, 6]),
+                               ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5), ("ALIGN", (0, 0), (-1, -1), "CENTER")]))
+        return t
+
+    def origem(c):
+        o = _orig(c)
+        return P(o, s_p) if o else P("—", s_p)
+
+    el = []
+    conf = res.get("conferencia") or {}
+    conferido = conf.get("status") == "conferido"
+    pend = sorted(res.get("pendencias") or [], key=lambda p: {"erro": 0, "alerta": 1, "info": 2}[p["nivel"]])
+    n_erro = sum(1 for p in pend if p["nivel"] == "erro")
+    n_alerta = sum(1 for p in pend if p["nivel"] == "alerta")
+    soma = props.get("soma_percentual")
+    soma_ok = soma is not None and abs(soma - 100) < 0.01
+
+    # ---------- abertura: título, situação e resumo ----------
+    local = " · ".join(x for x in [ident["endereco"].get("valor"), ident["bairro"].get("valor"),
+                                    f"Lote {ident['lote']['valor']}" if ident["lote"].get("valor") else None,
+                                    f"Quadra {ident['quadra']['valor']}" if ident["quadra"].get("valor") else None] if x)
+    el += [P("RELATÓRIO DE ANÁLISE DE MATRÍCULA", s_sobre), P(f"Matrícula nº {mat}", s_titulo),
+           P(local or "Endereço não localizado no documento", ParagraphStyle("loc", parent=s_n, fontSize=9.5, leading=13, textColor=R_SUAVE)),
+           Spacer(1, 8)]
+    if conferido:
+        txt = (f"<b>Conferido</b> por {escape(conf.get('por') or '')} em {_data_hora(conf.get('em'))}"
+               + (f" — {escape(conf.get('observacao'))}" if conf.get("observacao") else ""))
+        el.append(caixa(H(f"<font color='#0B4F3D'>{txt}</font>"), R_OK_F, R_OK_F, barra=R_OK))
+    else:
+        el.append(caixa(H("<font color='#5C4400'><b>Pendente de conferência.</b> " + escape(AVISO_RELATORIO) + "</font>"),
+                        R_AVISO_F, R_AVISO_F, barra=colors.HexColor("#E8B021")))
+    el.append(Spacer(1, 8))
+
+    def kpi(rot, valor, det, cor_det=R_SUAVE):
+        return [P(rot, s_rot), P(valor, s_kpi), H(f"<font color='{cor_det.hexval().replace('0x', '#')}'>{escape(det)}</font>", s_p)]
+    larg_kpi = (LARGURA_UTIL - 3 * 4 * mm) / 4
+    nprop = len(props["atuais"])
+    area = terreno["area"].get("valor")
+    ac = edif["area_construida"].get("valor")
+    kpis = [
+        kpi("Proprietários atuais", str(nprop or "—"), f"Soma {fmt_num(soma)}%" if soma is not None else "Soma não verificável",
+            R_OK if soma_ok else R_ERRO if soma is not None else R_ALERTA),
+        kpi("Área do terreno", f"{fmt_num(area)} m²" if isinstance(area, (int, float)) else "—", "conforme a matrícula" if isinstance(area, (int, float)) else "não localizada"),
+        kpi("Área construída", f"{fmt_num(ac)} m²" if isinstance(ac, (int, float)) else "—", "averbada" if ac else "não localizada"),
+        kpi("Pendências", f"{n_erro} crítica{'s' if n_erro != 1 else ''}", f"{n_alerta} alerta{'s' if n_alerta != 1 else ''} para conferir",
+            R_ERRO if n_erro else R_SUAVE),
+    ]
+    linha_kpi = []
+    for i, k in enumerate(kpis):
+        linha_kpi.append(k)
+        if i < 3:
+            linha_kpi.append("")
+    tk = Table([linha_kpi], colWidths=[larg_kpi, 4 * mm] * 3 + [larg_kpi])
+    est = [("VALIGN", (0, 0), (-1, -1), "TOP")]
+    for i in range(0, 7, 2):
+        est += [("BOX", (i, 0), (i, 0), 0.6, R_BORDA), ("ROUNDEDCORNERS", [5, 5, 5, 5]),
+                ("TOPPADDING", (i, 0), (i, 0), 7), ("BOTTOMPADDING", (i, 0), (i, 0), 7), ("LEFTPADDING", (i, 0), (i, 0), 8)]
+    est += [("BACKGROUND", (0, 0), (0, 0), R_MAR50), ("BOX", (0, 0), (0, 0), 0.6, R_MAR100)]
+    tk.setStyle(TableStyle(est))
+    el.append(tk)
+
+    # ---------- 1. identificação ----------
+    el += secao(1, "Identificação do imóvel")
+    pares = [("matricula", "Matrícula"), ("inscricao_imobiliaria", "Inscrição imobiliária"), ("endereco", "Endereço"), ("bairro", "Bairro"),
+             ("lote", "Lote"), ("quadra", "Quadra"), ("loteamento", "Loteamento"), ("zona", "Zona"), ("cartorio", "Cartório"), ("cnm", "CNM")]
+
+    def celula_campo(k, rot):
+        c = ident[k]
+        v = _v(c)
+        st = c.get("status") if isinstance(c, dict) else None
+        cor = "#A0A8B3" if v == "Não localizado" else "#17212B"
+        marca = " <font color='#9A4A00'><b>· conferir</b></font>" if st == "duvidoso" else " <font color='#005A95'><b>· editado</b></font>" if st == "editado" else ""
+        o = _orig(c).replace(" · DUVIDOSO", "").replace(" · EDITADO", "")
+        return [P(rot, s_rot), H(f"<font color='{cor}'><b>{escape(v)}</b></font>{marca}", s_n)] + ([P(o, s_p)] if o else [])
+    linhas = []
+    for i in range(0, len(pares), 2):
+        linhas.append([celula_campo(*pares[i]), celula_campo(*pares[i + 1])])
+    t = Table(linhas, colWidths=[LARGURA_UTIL / 2] * 2)
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -2), 0.4, R_BORDA),
+                           ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 2)]))
+    el.append(t)
+
+    # ---------- 2. proprietários ----------
+    el += secao(2, "Proprietários atuais", "Determinados pela leitura cronológica da abertura, dos registros e das averbações.")
+    larg_c = LARGURA_UTIL
+    for p in props["atuais"]:
+        nome = p.get("nome") or "Nome não localizado"
+        pct = f"{fmt_num(p['percentual'], 4).rstrip('0').rstrip(',')}%" if p.get("percentual") is not None else "não declarado"
+        selos = []
+        if p.get("nua_propriedade"):
+            selos.append("nua-propriedade")
+        if p.get("editado_por"):
+            selos.append("editado")
+        topo = Table([[[P(nome, ParagraphStyle("pn", parent=s_b, fontSize=10, leading=13))]
+                        + ([P(" · ".join(selos), ParagraphStyle("ps", parent=s_p, textColor=R_ALERTA))] if selos else []),
+                       P(pct, s_pct if p.get("percentual") is not None else ParagraphStyle("pnd", parent=s_p, textColor=R_ALERTA, alignment=2))]],
+                     colWidths=[larg_c - 40 * mm - 16, 40 * mm])
+        topo.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        doc_ = p.get("documento") or "Não localizado"
+        if p.get("documento_valido") is False:
+            doc_ += " (dígito verificador inválido)"
+        if p.get("documento_corrigido_ocr"):
+            doc_ += " (corrigido pelo dígito verificador)"
+        nat, ato_aq = p.get("natureza_aquisicao") or "", p.get("ato_aquisicao") or ""
+        if ato_aq and ato_aq.lower() in nat.lower():  # "Abertura da matrícula · Abertura" repetia o ato
+            ato_aq = ""
+        aq = " · ".join(x for x in [nat, ato_aq, data_br(p.get("data_aquisicao")) or "data não localizada"] if x)
+        conj = (p.get("conjuge") or "—") + (f" ({p['conjuge_doc']})" if p.get("conjuge_doc") else "")
+        w4 = (larg_c - 16) / 4
+        det = Table([[[P(p.get("tipo_documento") or "CPF/CNPJ", s_rot), P(doc_)], [P("Cônjuge", s_rot), P(conj)],
+                      [P("Regime de bens", s_rot), P(p.get("regime") or "—")], [P("Origem do percentual", s_rot), P(ROTULO_ORIGEM_PCT.get(p.get("origem_percentual"), p.get("origem_percentual") or "—"))]],
+                     [[P("Aquisição", s_rot), P(aq)], "", "", ""]],
+                    colWidths=[w4 * 1.05, w4 * 1.15, w4 * 0.95, w4 * 0.85])
+        det.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("SPAN", (0, 1), (-1, 1)), ("LINEABOVE", (0, 0), (-1, 0), 0.4, R_BORDA),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+        corpo = [topo, det] + ([Spacer(1, 3), P("; ".join(p["obs"]), s_p)] if p.get("obs") else [])
+        el.append(KeepTogether([caixa(corpo, colors.white, R_BORDA, larg=larg_c, pad=6), Spacer(1, 5)]))
+    if not props["atuais"]:
+        el.append(caixa(P("Nenhum proprietário atual identificado automaticamente. Verifique os atos na matrícula."), R_ERRO_F, R_ERRO_F, barra=R_ERRO))
+    cor_s, fundo_s = (R_OK, R_OK_F) if soma_ok else (R_ERRO, R_ERRO_F) if soma is not None else (R_ALERTA, R_ALERTA_F)
+    ts = Table([[P("Soma dos percentuais", s_b), P(f"{fmt_num(soma)}%" if soma is not None else "não verificável", ParagraphStyle("sv", parent=s_b, alignment=2))]],
+               colWidths=[LARGURA_UTIL / 2] * 2)
+    ts.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), fundo_s), ("TEXTCOLOR", (0, 0), (-1, -1), cor_s), ("ROUNDEDCORNERS", [5, 5, 5, 5]),
+                            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
+    for cel in ts._cellvalues[0]:
+        cel.style = ParagraphStyle("sc", parent=cel.style, textColor=cor_s)
+    el.append(ts)
+    onus = props.get("onus") or []
+    if onus:
+        el.append(Spacer(1, 8))
+        tit = P("Ônus e gravames", ParagraphStyle("st", parent=s_b, fontSize=9, spaceAfter=3))
+        tit.keepWithNext = True
+        el.append(tit)
+        el.append(tabela([[o["ato"], o["tipo"], o.get("favorecido") or "—",
+                           selo("Ativo", R_ALERTA, R_ALERTA_F) if o["ativo"] else selo(f"Cancelado ({o.get('cancelado_por') or ''})", R_SUAVE, R_FUNDO)] for o in onus],
+                         [16 * mm, 42 * mm, 82 * mm, 38 * mm], ["Ato", "Ônus / gravame", "Favorecido", "Situação"]))
+
+    # ---------- 3. terreno e edificações ----------
+    el += secao(3, "Terreno e edificações")
+    linhas = [["Área do terreno", _v(terreno["area"], " m²"), "—", origem(terreno["area"])]]
     for lado, nome in (("frente", "Frente"), ("fundos", "Fundos"), ("lateral_direita", "Lateral direita"), ("lateral_esquerda", "Lateral esquerda")):
         d = terreno["medidas"][lado]
-        linhas.append([nome, f"{_v(d['medida'], ' m')} — confrontante: {_v(d['confrontante'])}", _orig(d["medida"]) or _orig(d["confrontante"])])
-    el.append(tabela(linhas, L2))
+        linhas.append([nome, _v(d["medida"], " m"), _v(d["confrontante"]), origem(d["medida"] if _orig(d["medida"]) else d["confrontante"])])
+    linhas.append(["Área construída", _v(edif["area_construida"], " m²"), "—", origem(edif["area_construida"])])
+    el.append(tabela(linhas, [34 * mm, 34 * mm, 82 * mm, 28 * mm], ["Item", "Medida", "Confrontante", "Origem"]))
+    if edif["itens"]:
+        el.append(Spacer(1, 6))
+        el.append(tabela([[it["ato"], TIPO_EDIFICACAO.get(it["tipo"], it["tipo"]), it.get("descricao") or "—", fmt_num(it["area"]) + " m²" if it.get("area") else "—"] for it in edif["itens"]],
+                         [16 * mm, 34 * mm, 100 * mm, 28 * mm], ["Ato", "Averbação", "Descrição", "Área"]))
 
-    el.append(Paragraph("4. Edificações", s_h1))
-    linhas = [["Área construída", _v(edif["area_construida"], " m²"), _orig(edif["area_construida"])]]
-    for it in edif["itens"]:
-        linhas.append([f"{it['ato']} ({it['tipo']})", f"{fmt_num(it['area']) + ' m²' if it.get('area') else 'área não identificada'} — {it.get('descricao') or ''}",
-                       f"p. {it['fonte']['pagina']}" if it.get("fonte") else ""])
-    el.append(tabela(linhas, L2))
-
-    el.append(Paragraph("5. Coordenadas e confrontantes", s_h1))
+    # ---------- 4. croqui ----------
     cr = res["croqui"]
+    bloco = secao(4, "Croqui e coordenadas")
     if cr["possivel"]:
-        el.append(Paragraph(_t(f"Área calculada: <b>{fmt_num(cr['area_calculada'])} m²</b> · registrada: "
-                               f"<b>{fmt_num(cr['area_registrada']) + ' m²' if cr.get('area_registrada') else 'não localizada'}</b>"
-                               + (f" · diferença {cr['diferenca_area_pct']:+.2f}%".replace(".", ",") if cr.get("diferenca_area_pct") is not None else "")
-                               + f" · Datum: {cr['sistema'].get('datum_nome') or 'não identificado'}"
-                               + (f" · Fuso {cr['sistema']['fuso']}S" if cr['sistema'].get('fuso') else "")), s_n))
-        el.append(Spacer(1, 4))
-        el.append(KeepTogether([CroquiFlowable(cr, mat, 178 * mm, 95 * mm)]))
-        el.append(Spacer(1, 4))
+        resumo = (f"Área calculada <b>{fmt_num(cr['area_calculada'])} m²</b> · registrada <b>{fmt_num(cr['area_registrada']) + ' m²' if cr.get('area_registrada') else 'não localizada'}</b>"
+                  + (f" · diferença {cr['diferenca_area_pct']:+.2f}%".replace(".", ",") if cr.get("diferenca_area_pct") is not None else "")
+                  + f" · {escape(cr['sistema'].get('datum_nome') or 'datum não identificado')}"
+                  + (f" · fuso {cr['sistema']['fuso']}S" if cr["sistema"].get("fuso") else ""))
+        bloco += [H(resumo), Spacer(1, 5), CroquiFlowable(cr, mat, LARGURA_UTIL, 88 * mm), Spacer(1, 3), P(AVISO_CROQUI, s_p)]
+        el.append(KeepTogether(bloco))
+        el.append(Spacer(1, 6))
+        s_cel = ParagraphStyle("cel", parent=s_n, fontSize=7.6, leading=9.6)
+        Pn = lambda t: P(t, ParagraphStyle("celn", parent=s_cel, alignment=2))  # noqa: E731
         linhas = []
         for i, v in enumerate(cr["vertices"]):
             l = cr["lados"][i]
-            linhas.append([v["id"], fmt_num(v["x"], 3), fmt_num(v["y"], 3),
-                           f"{v['lat']:.7f}, {v['lon']:.7f}" if v.get("lat") is not None else "—",
-                           fmt_num(l["distancia"]), l.get("azimute_dms") or l.get("descricao") or "—", l.get("confrontante") or "Não localizado"])
-        el.append(tabela(linhas, [11 * mm, 21 * mm, 23 * mm, 32 * mm, 15 * mm, 25 * mm, 51 * mm],
-                         ["Vért.", "E / x", "N / y", "Lat, Lon (WGS84)", "Lado (m)", "Azimute", "Confrontante"]))
-        el.append(Paragraph(_t(AVISO_CROQUI), s_p))
+            linhas.append([P(v["id"], ParagraphStyle("vid", parent=s_cel, fontName=FONTE_B, textColor=COR_PRIMARIA)), Pn(fmt_num(v["x"], 3)), Pn(fmt_num(v["y"], 3)),
+                           P(f"{v['lat']:.7f}, {v['lon']:.7f}" if v.get("lat") is not None else "—", s_cel), Pn(fmt_num(l["distancia"])),
+                           P(l.get("azimute_dms") or l.get("descricao") or "—", s_cel), P(l.get("confrontante") or "Não localizado", s_cel)])
+        el.append(tabela(linhas, [10 * mm, 23 * mm, 25 * mm, 41 * mm, 14 * mm, 22 * mm, 43 * mm],
+                         ["Vért.", "E / x", "N / y", "Lat, Lon (WGS 84)", "Lado (m)", "Azimute", "Confrontante"]))
     else:
-        el.append(Paragraph(_t(f"Não foi possível gerar o croqui: {cr.get('motivo') or ''}"), s_n))
+        el += bloco + [caixa(P(f"Não foi possível gerar o croqui: {cr.get('motivo') or ''} O sistema não completa coordenadas, medidas ou ângulos ausentes."),
+                             R_MAR50, R_MAR100)]
 
-    el.append(Paragraph("6. Pendências e observações", s_h1))
-    pend = sorted(res.get("pendencias") or [], key=lambda p: {"erro": 0, "alerta": 1, "info": 2}[p["nivel"]])
+    # ---------- 5. pendências ----------
+    el += secao(5, "Pendências e observações", f"{n_erro} crítica(s) · {n_alerta} alerta(s) · {len(pend) - n_erro - n_alerta} informativa(s)")
     if pend:
-        cores = {"erro": "#B42318", "alerta": "#B54708", "info": "#475467"}
-        el.append(tabela([[Paragraph(_t(f"<font color='{cores[p['nivel']]}'><b>{p['nivel'].upper()}</b></font>"), s_n), p["mensagem"],
-                           (f"{p['fonte'].get('ato') or ''} p. {p['fonte'].get('pagina')}" if p.get("fonte") else "")] for p in pend],
-                         [18 * mm, 132 * mm, 28 * mm]))
+        rot = {"erro": ("Crítica", R_ERRO, R_ERRO_F), "alerta": ("Alerta", R_ALERTA, R_ALERTA_F), "info": ("Info", R_SUAVE, R_FUNDO)}
+        el.append(tabela([[selo(*rot[p["nivel"]], larg=16 * mm), p["mensagem"],
+                           P(f"{p['fonte'].get('ato') or ''} p. {p['fonte'].get('pagina')}".strip() if p.get("fonte") else "—", s_p)] for p in pend],
+                         [21 * mm, 133 * mm, 24 * mm], zebra=False))
     else:
-        el.append(Paragraph("Nenhuma pendência automática identificada.", s_n))
+        el.append(caixa(P("Nenhuma pendência automática. A conferência humana continua obrigatória."), R_OK_F, R_OK_F, barra=R_OK))
 
-    el.append(Paragraph("7. Cadeia de atos considerada", s_h1))
-    hist = res["proprietarios"].get("historico") or []
-    el.append(tabela([[h["ato"], data_br(h.get("data")) or "—", h["natureza"], ", ".join(x or "?" for x in h.get("transmitentes") or []) or "—",
+    # ---------- 6. cadeia de atos ----------
+    el += secao(6, "Cadeia de atos considerada", "Ordem de lançamento na matrícula.")
+    hist = props.get("historico") or []
+    el.append(tabela([[P(h["ato"], ParagraphStyle("ha", parent=s_b, textColor=COR_PRIMARIA)), data_br(h.get("data")) or "—", h["natureza"],
+                       ", ".join(x or "?" for x in h.get("transmitentes") or []) or "—",
                        ", ".join(x or "?" for x in h.get("adquirentes") or []) or "—"] for h in hist] or [["—", "", "", "", ""]],
-                     [16 * mm, 20 * mm, 38 * mm, 52 * mm, 52 * mm], ["Ato", "Data", "Natureza", "Transmitente(s)", "Adquirente(s)"]))
+                     [17 * mm, 19 * mm, 38 * mm, 52 * mm, 52 * mm], ["Ato", "Data", "Natureza", "Transmitente(s)", "Adquirente(s)"]))
 
+    # ---------- 7. leitura e histórico ----------
     leitura = res.get("leitura") or {}
-    el.append(Paragraph("8. Leitura do documento", s_h1))
-    el.append(Paragraph(_t(f"Arquivo: {res.get('arquivo') or '—'} · {len(leitura.get('paginas') or [])} página(s) · processado em "
-                           f"{(res.get('processado_em') or '')[:16].replace('T', ' ')} · "
-                           + ", ".join(f"p.{p['n']}: {p['metodo']}" + (f" ({p['confianca']:.0f}%)" if p.get('confianca') else "") for p in leitura.get("paginas") or [])), s_p))
+    pags = leitura.get("paginas") or []
+    n_ocr = sum(1 for p in pags if p.get("metodo") == "ocr")
+    confs = [p["confianca"] for p in pags if p.get("confianca")]
+    el += secao(7, "Leitura do documento e histórico")
+    info = [["Arquivo", res.get("arquivo") or "—"], ["Páginas", f"{len(pags)} · {'todas lidas' if n_ocr == len(pags) else str(n_ocr) + (' lida' if n_ocr == 1 else ' lidas')} por OCR" + (f" · confiança média {sum(confs) / len(confs):.0f}%" if confs else "") if n_ocr else f"{len(pags)} · texto digital"],
+            ["Processado em", _data_hora(res.get("processado_em"))]]
     ia = res.get("ia")
     if ia:
-        el.append(Paragraph(_t(f"Segunda leitura por IA: {'realizada' if ia.get('ok') else 'não realizada'} ({ia.get('provedor')})"
-                               + (" — CPF/CNPJ mascarados antes do envio" if ia.get("mascarado") else "")), s_p))
+        info.append(["Segunda leitura por IA", f"{'realizada' if ia.get('ok') else 'não realizada'} ({ia.get('provedor')})" + (" — CPF/CNPJ mascarados antes do envio" if ia.get("mascarado") else "")])
+    el.append(tabela([[P(a, s_rot), b] for a, b in info], [40 * mm, 138 * mm], zebra=False))
     if auditoria:
-        el.append(Paragraph("9. Registro de alterações", s_h1))
-        el.append(tabela([[a["quando"][:16].replace("T", " "), a.get("usuario") or "—", a["acao"], (a.get("detalhe") or "")[:160]] for a in auditoria[:40]],
-                         [28 * mm, 30 * mm, 30 * mm, 90 * mm]))
+        el.append(Spacer(1, 8))
+        el.append(tabela([[_data_hora(a["quando"]), a.get("usuario") or "—", a["acao"], P(_detalhe_auditoria(a.get("detalhe"))[:220], s_p)] for a in auditoria[:40]],
+                         [31 * mm, 32 * mm, 38 * mm, 77 * mm], ["Quando", "Servidor", "Ação", "Detalhe"]))
+
+    # ---------- conferência (assinatura) ----------
+    s_ass = ParagraphStyle("ass", parent=s_rot, alignment=1)
+    s_val = ParagraphStyle("av", parent=s_n, alignment=1)
+    val = lambda v: P(v, s_val) if v else ""  # noqa: E731
+    ta = Table([[val(conf.get("por") if conferido else ""), "", val(_data_hora(conf.get("em")) if conferido else ""), "", ""],
+                [P("Servidor responsável pela conferência", s_ass), "", P("Data", s_ass), "", P("Assinatura", s_ass)]],
+               colWidths=[66 * mm, 8 * mm, 38 * mm, 8 * mm, 58 * mm], rowHeights=[16 * mm, None])
+    ta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, 0), "BOTTOM"), ("LINEBELOW", (0, 0), (0, 0), 0.7, R_SUAVE),
+                            ("LINEBELOW", (2, 0), (2, 0), 0.7, R_SUAVE), ("LINEBELOW", (4, 0), (4, 0), 0.7, R_SUAVE),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    el += secao(8, "Conferência")
+    el.append(KeepTogether([P("Declaro que conferi os dados deste relatório com a matrícula original antes do uso no cadastro imobiliário oficial.", s_n),
+                            Spacer(1, 4), ta]))
 
     def cab_rod(c, d):
         c.saveState()
-        W, H = A4
-        _cabecalho(c, W, H, 16 * mm, f"Análise de Matrícula nº {mat}", 11)
-        c.setFillColor(COR_SUAVE)
+        W, H_ = A4
+        _cabecalho(c, W, H_, 17 * mm, f"Análise de Matrícula nº {mat}", 11)
+        c.setFillColor(R_SUAVE)
         c.setFont(FONTE, 7)
-        c.drawString(16 * mm, 10 * mm, _t(f"Gerado em {dt.datetime.now().strftime('%d/%m/%Y %H:%M')} · documento auxiliar sujeito a conferência"))
-        c.drawRightString(W - 16 * mm, 10 * mm, f"Página {d.page}")
+        c.drawString(16 * mm, 9 * mm, _t(f"Gerado em {agora} · Sistema de Análise de Matrículas v{config.VERSAO} · documento auxiliar sujeito a conferência"))
+        c.setStrokeColor(R_BORDA)
+        c.setLineWidth(0.5)
+        c.line(16 * mm, 13 * mm, W - 16 * mm, 13 * mm)
         c.restoreState()
 
-    doc.build(el, onFirstPage=cab_rod, onLaterPages=cab_rod)
+    doc.build(el, onFirstPage=cab_rod, onLaterPages=cab_rod, canvasmaker=_CanvasNumerado)
     return buf.getvalue()
 
 
